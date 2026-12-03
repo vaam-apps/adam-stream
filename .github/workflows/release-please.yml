@@ -1,0 +1,28 @@
+name: release-please
+# Opens and updates the release pull request of each crate (one component per crate), and tags the release when it
+# merges: `adam-llm-stream-vX.Y.Z`, `adam-cose-stream-vX.Y.Z`. Nothing is published to crates.io (`publish = false`).
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only what release-please needs: the release pull request, its branch, the tag and the labels.
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

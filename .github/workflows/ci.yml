@@ -1,0 +1,57 @@
+name: CI
+# What each job checks lives in tools/ci/<job>.sh, not here: this file sets up the toolchain and the cache, then
+# calls the script. `just check` runs the same scripts before you push. Change a check in its script, never only here.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A pull request's newer push cancels its older run. Main's runs never cancel each other.
+concurrency:
+  group: ci-${{ github.event.pull_request.head.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # fmt, clippy, tests and docs: tools/ci/rust.sh.
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: |
+          channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
+          test -n "${channel}" || { echo "::error::no channel in rust-toolchain.toml"; exit 1; }
+          rustup toolchain install "${channel}" --profile minimal --component clippy --component rustfmt
+          rustup default "${channel}"
+          rustc --version
+      # Saved from main only: a pull request's copy could serve no other pull request.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: tools/ci/rust.sh
+
+  # cargo-deny: advisories, bans, licenses, sources: tools/ci/sast.sh.
+  sast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-deny
+      - run: tools/ci/sast.sh
