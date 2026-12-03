@@ -1,9 +1,8 @@
 # adam-stream
 
 Two pure Rust crates that define the compact streams of the Another and Adam services: no I/O, no async runtime, no HTTP
-types. They were extracted from the private monorepo skyengpro/another-backend (commit 2b3586a) so that the gateway
-and the backend share one copy ([ADR-0080](https://github.com/skyengpro/another-context/blob/main/adr/another-backend/0080-the-model-gateway-moves-to-its-own-public-repository-vaam-apps-adam-gateway.md),
-in a private repository, amended 2026-12-03).
+types. They were extracted by the owner's decision of 2026-12-03 (ADR-0080, as amended that day), so that every
+service that speaks these streams shares one copy.
 
 | Crate | What it is | Wire |
 |---|---|---|
