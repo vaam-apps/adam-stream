@@ -1,4 +1,4 @@
-# The compact stream crates of the Another and Adam services: pure Rust, extracted from skyengpro/another-backend
+# The compact stream crates of the Another and Adam services: pure Rust, extracted by the owner's decision of 2026-12-03
 # (ADR-0080, amended 2026-12-03). A wire change lands here first; each consumer then bumps its pinned revision.
 [workspace]
 resolver = "3"

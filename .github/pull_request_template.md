@@ -38,9 +38,9 @@ The intent of this PR is:
 
 See [how we work](https://github.com/vaam-apps/adam-stream/blob/main/docs/how-we-work.md).
 
-- [ ] This PR follows the accepted ADRs it touches (they live in the private skyengpro/another-context): [ADR-NNNN, ...]
+- [ ] This PR follows the accepted ADRs it touches (the owner keeps them): [ADR-NNNN, ...]
 - [ ] It changes a decision, so it adds an ADR that supersedes the old one: [ADR-NNNN]
-- [ ] It changes what the architecture (arc42 in the private skyengpro/another-context) describes, and updates that section: [section, paired PR]
+- [ ] It changes what the architecture (the owner's arc42) describes, and updates that section: [section, paired PR]
 - [ ] It changes a wire value (media type, header, CBOR layout, constant, error kind, vector), so it has an ADR, and each consumer's pin bump is linked: [ADR-NNNN, PRs]
 - [ ] None of the above applies
 

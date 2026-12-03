@@ -1,7 +1,7 @@
 # Test vectors
 
-The files the crates' tests read. They are byte-identical to the ones in skyengpro/another-backend
-(`docs/adr/vectors/`) at commit 2b3586a. A change to one is a wire change: see [How we work](../docs/how-we-work.md).
+The files the crates' tests read. They are byte-identical to the vectors the crates had before
+the extraction of 2026-12-03. A change to one is a wire change: see [How we work](../docs/how-we-work.md).
 
 | File | Read by |
 |---|---|

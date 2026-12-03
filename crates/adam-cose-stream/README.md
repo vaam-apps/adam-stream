@@ -1,6 +1,6 @@
 # adam-cose-stream
 
-The codec of `application/vnd.another.cose-stream+cbor-seq` ([ADR-0034](https://github.com/skyengpro/another-context/blob/main/adr/another-backend/0034-prompt-signatures-the-device-path-and-the-turn-signature.md) B10).
+The codec of `application/vnd.another.cose-stream+cbor-seq` (ADR-0034, B10).
 Pure: no I/O, no async runtime, no HTTP types. The edge, the apps' Rust core and the spikes use the same bytes.
 
 | Piece | What |
@@ -9,7 +9,7 @@ Pure: no I/O, no async runtime, no HTTP types. The edge, the apps' Rust core and
 | `StreamBody::push`, `finish` | the incremental decoder: push bytes as they arrive, get only the chunks that verified, in order; `mode=single` compares the digest, `mode=sig` verifies each chunk's signature, chained to the one before (`"AnotherStreamChunk/1"` context) |
 | `encode_stream`, `encode_stream_with` | the encoder, for either algorithm (`Params::alg`): the caller supplies the signing function, which may wait (a keystore); the crate holds no private key |
 | `cbor` | deterministic CBOR (RFC 8949 4.2.1): `strict`, `encode`, `next_item` |
-| `Key`, `sha256`, `to_be_signed` | the public key of a sealed record and the two things every signature covers; shared with the single-message profile of the edge in another-backend, which stays there |
+| `Key`, `sha256`, `to_be_signed` | the public key of a sealed record and the two things every signature covers; shared with the single-message profile of the edge, which lives with the edge |
 
 Errors are `Error`, with a `class()` (`Refused` or `TooLarge`) and the vectors' names (`as_str`); an error never holds the bytes it refused.
 

@@ -1,13 +1,13 @@
 # Working in adam-stream
 
-Two pure Rust crates, `adam-llm-stream` and `adam-cose-stream`, extracted from skyengpro/another-backend. Other
+Two pure Rust crates, `adam-llm-stream` and `adam-cose-stream`, extracted by the owner's decision of 2026-12-03. Other
 repositories pin a revision of this one, so a change here is a change to their wire.
 
 Before you change anything, read:
 
 1. [How we work](docs/how-we-work.md), the method every pull request follows.
-2. The ADRs, in the private repository skyengpro/another-context, `adr/another-backend/`: ADR-0058 (the compact
-   stream), ADR-0034 (the COSE stream), ADR-0080 (this repository). An accepted ADR outranks a ticket, a pull request
+2. The ADRs the owner keeps, cited by number: ADR-0058 (the compact stream), ADR-0034 (the COSE stream), ADR-0080
+   (this repository). An accepted ADR outranks a ticket, a pull request
    description or a comment.
 
 Rules:

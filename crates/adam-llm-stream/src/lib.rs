@@ -1,4 +1,4 @@
-//! The compact answer stream of [ADR-0058](https://github.com/skyengpro/another-context/blob/main/adr/another-backend/0058-another-builds-its-own-model-gateway.md): the
+//! The compact answer stream of ADR-0058: the
 //! items of `application/cbor-seq` (`Another-Stream: llm/1`), their encoder, an incremental decoder and the
 //! flush rule (the first token at once, then at least every 50 ms). Pure: no I/O, no clock, no async runtime;
 //! time is a [`core::time::Duration`] the caller reads from its own clock.

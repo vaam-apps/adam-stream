@@ -6,7 +6,7 @@
 //! `mode=sig` signs every chunk, chained to the one before. [`StreamBody`] returns only chunks that verified, and the proxy
 //! aborts the upstream request on any error, so the service behind never sees an unverified byte.
 //!
-//! The reference verifier is `verify_stream` in the private another-backend repository (`another-service`); the vectors agree with it.
+//! The reference verifier is the edge's `verify_stream`; the vectors agree with it.
 
 use std::collections::HashMap;
 

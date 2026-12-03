@@ -1,6 +1,6 @@
 # adam-llm-stream
 
-The compact answer stream of [ADR-0058](https://github.com/skyengpro/another-context/blob/main/adr/another-backend/0058-another-builds-its-own-model-gateway.md): the items of
+The compact answer stream of ADR-0058: the items of
 `application/cbor-seq` (`Another-Stream: llm/1`), an encoder, an incremental decoder and the flush rule. It is pure: no
 I/O, no clock, no async runtime and no dependency. The gateway uses it to write a stream. An app's Rust core uses it to
 read one.
