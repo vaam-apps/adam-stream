@@ -1,0 +1,31 @@
+# The compact stream crates of the Another and Adam services: pure Rust, extracted from skyengpro/another-backend
+# (ADR-0080, amended 2026-12-03). A wire change lands here first; each consumer then bumps its pinned revision.
+[workspace]
+resolver = "3"
+members = ["crates/adam-cose-stream", "crates/adam-llm-stream"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.98"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+# A stub is a typed error the caller can see, never a panic waiting in a handler.
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+# A guard held across an `.await` blocks the executor or deadlocks.
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
+
+# Third-party crates the members share: a member says `x.workspace = true`. A version is changed here and nowhere else.
+[workspace.dependencies]
+base64 = "0.23"
+ciborium = "0.2"
+hex = "0.4"
+ring = "0.17"
+serde_json = "1"
+thiserror = "2"

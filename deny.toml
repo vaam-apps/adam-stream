@@ -1,0 +1,28 @@
+# cargo-deny policy, run by CI's `sast` job (tools/ci/sast.sh): advisories, bans, licenses and sources over the workspace.
+# An entry in an ignore or allow list is a decision: say why next to it, and say what removes it.
+
+[licenses]
+unused-allowed-license = "warn"
+confidence-threshold = 0.95
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+]
+
+# The workspace's own crates are `publish = false` with no `license` yet: the owner chooses one.
+# Their licence is not a dependency question.
+[licenses.private]
+ignore = true
+
+[advisories]
+ignore = []
+
+[bans]
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
