@@ -4,6 +4,7 @@ version = "1.0.3"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "The codec of application/vnd.another.cose-stream+cbor-seq (ADR-0034 B10): deterministic CBOR, an incremental verifier and an encoder. Pure: no I/O, no runtime, no HTTP types"
 
 [dependencies]
