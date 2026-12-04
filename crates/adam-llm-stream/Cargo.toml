@@ -1,7 +1,7 @@
 [package]
 name = "adam-llm-stream"
 description = "The compact answer stream of ADR-0058 (application/cbor-seq, Another-Stream: llm/1): items, encoder, incremental decoder and the flush rule. Pure: no I/O, no async runtime, no dependencies."
-version = "0.3.3"
+version = "0.4.0"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
