@@ -34,4 +34,6 @@ request. A consumer never keeps a patched copy.
 - `tools/ci/`: the scripts CI runs. `just check` runs them on your tools.
 - [docs/how-we-work.md](docs/how-we-work.md): the method every pull request follows.
 
-No licence is granted yet: the owner chooses one.
+## License
+
+Apache-2.0, see [LICENSE](LICENSE).
