@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.0](https://github.com/vaam-apps/adam-stream/compare/adam-cose-stream-v2.0.0...adam-cose-stream-v2.1.0) (2026-12-05)
+
+
+### Features
+
+* **adam-cose-stream:** an answer codec, the config item 0 that states the server's choice ([#8](https://github.com/vaam-apps/adam-stream/issues/8)) ([5ffd71c](https://github.com/vaam-apps/adam-stream/commit/5ffd71cf13bca6ecd1475b0c32c6bab62a7f837e))
+
 ## [2.0.0](https://github.com/vaam-apps/adam-stream/compare/adam-cose-stream-v1.1.0...adam-cose-stream-v2.0.0) (2026-12-05)
 
 

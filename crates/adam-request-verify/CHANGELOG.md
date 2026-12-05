@@ -1,0 +1,9 @@
+# Changelog
+
+## [0.2.0](https://github.com/vaam-apps/adam-stream/compare/adam-request-verify-v0.1.0...adam-request-verify-v0.2.0) (2026-12-05)
+
+
+### Features
+
+* **adam-request-verify:** the Redis store moves here behind a redis feature ([#12](https://github.com/vaam-apps/adam-stream/issues/12)) ([f16ee73](https://github.com/vaam-apps/adam-stream/commit/f16ee7301601b5587bf019b3f5e2d0fd150b7d6b))
+* **adam-request-verify:** the request verifier moves beside the codec, with a replay prefix per verifier ([#11](https://github.com/vaam-apps/adam-stream/issues/11)) ([bad3418](https://github.com/vaam-apps/adam-stream/commit/bad341895923e9c046ca1ba0732ce44f4e2ba532))
