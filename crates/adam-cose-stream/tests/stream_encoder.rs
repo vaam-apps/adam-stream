@@ -3,7 +3,7 @@
 use std::convert::Infallible;
 
 use adam_cose_stream::{
-    Alg, Expect, HeaderItem, Key, Keys, MediaType, Params, StreamBody, StreamEncoder,
+    Alg, Expect, HeaderItem, Key, Keys, MediaType, Params, StreamBody, StreamConfig, StreamEncoder,
     encode_stream_with,
 };
 use ring::signature::{Ed25519KeyPair, KeyPair};
@@ -27,14 +27,15 @@ fn ready<T>(future: impl Future<Output = T>) -> T {
 }
 
 fn params(keys: Option<Keys>) -> Params<'static> {
+    let mut config = StreamConfig::new(CHUNK);
+    config.keys = keys;
     Params {
         alg: Alg::Ed25519,
         method: "POST",
         path: "/v1/upload",
         content_type: "application/octet-stream",
         exp: 1_795_000_060,
-        chunk: Some(CHUNK),
-        keys,
+        config,
     }
 }
 
@@ -49,7 +50,7 @@ fn incremental(p: &Params<'_>, body: &[u8], piece: usize) -> (Vec<u8>, String) {
     let mut sign =
         |m: Vec<u8>| std::future::ready(Ok::<_, Infallible>(k.sign(&m).as_ref().to_vec()));
     let (mut enc, header) = ready(StreamEncoder::start(&mut sign, KID, NONCE, SID, p)).unwrap();
-    let media = enc.media_type().to_string();
+    let media = StreamEncoder::media_type().to_string();
     let mut out = header;
     let mut pieces: Vec<&[u8]> = if piece == 0 {
         vec![]
@@ -82,20 +83,26 @@ fn whole(p: &Params<'_>, body: &[u8]) -> (Vec<u8>, String, Vec<u8>) {
     (e.body, e.media_type, e.header)
 }
 
-/// The encoder as it was before `StreamEncoder` existed (the whole body in memory), kept here so that the bytes are
-/// compared with something other than themselves.
+/// The wire written out by hand from the layout in the README, so that the encoder's bytes are compared with something
+/// other than themselves.
 fn reference(p: &Params<'_>, data: &[u8]) -> Vec<u8> {
     use adam_cose_stream::{cbor::encode, sha256, to_be_signed};
     use ciborium::Value;
     let k = pair();
-    let chunk = p.chunk.unwrap();
+    let chunk = p.config.chunk;
     let b = |x: &[u8]| Value::Bytes(x.to_vec());
     let t = |x: &str| Value::Text(x.to_owned());
     let i = |x: i64| Value::Integer(x.into());
+    let mut cfg = vec![(i(1), i(chunk as i64)), (i(2), i(1)), (i(3), i(2))];
+    if p.config.keys.is_some() {
+        cfg.push((i(4), i(1)));
+    }
+    let item0 = encode(&Value::Map(cfg)).unwrap();
     let prot = encode(&Value::Map(vec![
         (i(1), i(-19)),
         (i(4), b(&KID)),
         (i(-70000), i(-16)),
+        (i(-70001), b(&sha256(&item0))),
     ]))
     .unwrap();
     let payload = encode(&Value::Map(vec![
@@ -104,14 +111,11 @@ fn reference(p: &Params<'_>, data: &[u8]) -> Vec<u8> {
         (i(-1), i(1)),
         (i(-2), b(&SID)),
         (i(-3), i(-19)),
-        (i(-4), i(chunk as i64)),
         (i(-5), i(-16)),
         (i(-6), t(p.content_type)),
-        (i(-7), t("bytes")),
         (i(-8), t(p.method)),
         (i(-9), t(p.path)),
         (i(-10), t("req")),
-        (i(-12), t("sig")),
     ]))
     .unwrap();
     let sig = k
@@ -125,7 +129,8 @@ fn reference(p: &Params<'_>, data: &[u8]) -> Vec<u8> {
         b(&sig),
     ]))
     .unwrap();
-    let mut body = header.clone();
+    let mut body = item0.clone();
+    body.extend(&header);
     let hh = sha256(&header);
     let mut prev = hh.clone();
     let pieces: Vec<&[u8]> = if data.is_empty() {
@@ -186,7 +191,7 @@ fn verify(media: &str, header: &[u8], stream: &[u8]) -> Vec<u8> {
             },
         )
         .unwrap();
-    let mut sb = StreamBody::new(hdr, key, header.to_vec(), 1 << 30);
+    let mut sb = StreamBody::new(hdr, key, 1 << 30);
     let mut out = Vec::new();
     for c in sb.push(stream).unwrap() {
         out.extend(c);
@@ -224,9 +229,10 @@ fn any_split_of_the_data_gives_the_bytes_of_the_whole_encoder() {
             }
             // the decoder accepts it and returns the data
             assert_eq!(verify(&media, &header, &expected), body, "n={n}");
-            let parsed = MediaType::parse(&media).unwrap();
-            assert_eq!(parsed.keys, keys);
-            assert_eq!(parsed.chunk, CHUNK);
+            assert_eq!(MediaType::parse(&media), Ok(MediaType));
+            let head = HeaderItem::parse(&header).unwrap();
+            assert_eq!(head.config.keys, keys);
+            assert_eq!(head.config.chunk, CHUNK);
         }
     }
 }
@@ -245,15 +251,9 @@ fn an_exact_multiple_ends_with_a_full_final_chunk() {
 }
 
 #[test]
-fn an_encoder_that_is_not_keyed_writes_the_old_media_type() {
+fn both_forms_have_the_short_media_type() {
     let (_, media, _) = whole(&params(None), &[1, 2, 3]);
-    assert_eq!(
-        media,
-        format!(
-            "{}; v=1; chunk={CHUNK}; alg=-19; kind=bytes; mode=sig",
-            adam_cose_stream::MEDIA_TYPE
-        )
-    );
+    assert_eq!(media, "application/vnd.another.cose+cbor-seq; v=1");
 }
 
 #[test]

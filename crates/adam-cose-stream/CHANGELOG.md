@@ -18,5 +18,12 @@ This crate was extracted on 2026-12-03 (the owner's decision) as `adam-cose-stre
 
 ### Unreleased
 
-* Added `MediaType` (parse and write every parameter), `Keys` (`keys=cmp+cstack`), `Kind`, `MediaTypeError` and `StreamEncoder` (an incremental `mode=sig` encoder). The wire is unchanged: with `keys: None` the output is byte-identical to before.
-* `Params` has a new field, `keys: Option<Keys>`. `Params` is not `#[non_exhaustive]`, so a struct literal outside this crate stops compiling until it adds `keys: None`.
+**Breaking, a hard cutover of the wire** ([ADR-0001](../../docs/adr/0001-one-short-media-type-and-a-signed-configuration-item.md)). Nothing of the old wire is accepted.
+
+* The media type is `application/vnd.another.cose+cbor-seq; v=1`, for both body forms. `MEDIA_TYPE` changes. `MediaType` has only `v`. The old type and the parameters `chunk`, `alg`, `kind`, `mode` and `keys` are gone.
+* New `StreamConfig` (chunk, kind, mode, `keys=cmp+cstack`, a dictionary id and version, `accept_keys`, `accept_dicts`), a deterministic CBOR map with integer labels.
+* The stream is item 0 (the config), item 1 (the header, whose protected header holds `SHA-256(item 0)` under `-70001`), then the chunks. The header's claims no longer hold `-4`, `-7`, `-11`, `-12`, `-13`. `Stream-Header` is items 0 and 1. `MAX_HEADER_B64` is 4096.
+* The old `mode=single` stream (a header with a digest and one unsigned chunk) is removed, replaced by the single-message form: one `COSE_Sign1` with the body attached (`encode_message`, `MessageItem`, `Message`). `Incoming` picks the form by the first item.
+* New errors `unsupported_media_type`, `config_mismatch`, `missing_config`. `Error` is not `#[non_exhaustive]`, so an exhaustive `match` on it stops compiling.
+* `Params` drops `chunk` and `keys` for `config: StreamConfig`; `StreamBody::new` drops its `declared` argument; `StreamHeader::kind` is a `Kind`. `StreamEncoder::media_type` is an associated function.
+* `vectors/cose-signatures/forms.json` replaces `streams.json` and `streams-p256.json`.
