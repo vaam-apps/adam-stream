@@ -58,3 +58,10 @@ Chosen: move the crate without the adapter.
 body (`signed_body.rs`), the record cache, the conformance suite on the in-memory store (`stores.rs`), one record per
 workload kind (`kinds.rs`), and the key names under both prefixes (`src/keys.rs`). `cargo deny check` passes with the
 unchanged `deny.toml`.
+
+## Amendment, 2026-12-05: the Redis adapter moves here
+
+The owner allowed the two licences the `redis` crate's graph needs, BSD-3-Clause and BSL-1.0 ("Allow both", 2026-12-05).
+Decision 2 is replaced: `redis_store::RedisStore` lives in this crate behind the feature `redis`, off by default, so the
+pure verifier still links no network client. Consumers take it from here and drop their copies. CI builds and tests every
+feature, and runs the store's conformance suite against a Redis service.

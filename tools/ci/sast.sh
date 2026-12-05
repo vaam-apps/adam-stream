@@ -6,4 +6,4 @@ source "$(dirname "$0")/lib.sh"
 need cargo-deny "Install it with: cargo install --locked cargo-deny"
 step "cargo deny"
 cargo deny --version
-cargo deny check
+cargo deny --all-features check
