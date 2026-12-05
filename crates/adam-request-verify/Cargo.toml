@@ -27,6 +27,14 @@ serde.workspace = true
 thiserror.workspace = true
 # `join!` runs the address count beside the decision.
 tokio = { workspace = true, features = ["sync", "macros"] }
+# The Redis adapter of the ports (`redis_store`), one node or a cluster, TLS under a private CA. Behind the `redis` feature,
+# so the pure verifier links no network client.
+redis = { workspace = true, optional = true, features = ["cluster-async"] }
+
+[features]
+default = []
+# `redis_store::RedisStore`: the ports over the identity provider's Redis (records, deny lists) and the verifier's own keys.
+redis = ["dep:redis", "tokio/time"]
 
 [dev-dependencies]
 serde_json.workspace = true
