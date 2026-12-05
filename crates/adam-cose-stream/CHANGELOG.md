@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.0.0](https://github.com/vaam-apps/adam-stream/compare/adam-cose-stream-v1.1.0...adam-cose-stream-v2.0.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* **adam-cose-stream:** new media type, new stream layout, new Params, StreamBody::new and Error variants; see docs/adr/0001-one-short-media-type-and-a-signed-configuration-item.md.
+
+### Features
+
+* **adam-cose-stream:** a MediaType that parses and writes every parameter, keys=cmp+cstack, and an incremental encoder ([#5](https://github.com/vaam-apps/adam-stream/issues/5)) ([36590e1](https://github.com/vaam-apps/adam-stream/commit/36590e163ee5aad4b308a8429a53a278f3000511))
+* **adam-cose-stream:** one short media type, a signed configuration item, and a single-message form ([#7](https://github.com/vaam-apps/adam-stream/issues/7)) ([b63b28b](https://github.com/vaam-apps/adam-stream/commit/b63b28be4d368fb65b46e6343dc639c6ca405cd8))
+
 ## [1.1.0](https://github.com/vaam-apps/adam-stream/compare/adam-cose-stream-v1.0.3...adam-cose-stream-v1.1.0) (2026-12-04)
 
 
