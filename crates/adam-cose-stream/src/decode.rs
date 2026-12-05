@@ -1,25 +1,29 @@
-//! The incremental verifier of the signed stream of ADR-0034 B10, `application/vnd.another.cose-stream+cbor-seq`: a header item (a `COSE_Sign1` whose
-//! protected header is `{1: -19, 4: kid, -70000: -16}`), then chunks `[idx, final, data, sig]`.
+//! The incremental verifier of the signed stream, `application/vnd.another.cose+cbor-seq; v=1`: item 0 is the
+//! [`StreamConfig`] map, item 1 is the header (a `COSE_Sign1` whose protected header is
+//! `{1: alg, 4: kid, -70000: -16, -70001: SHA-256(item 0)}`), then chunks `[idx, final, data, sig]`.
 //!
-//! `mode=single` holds a body that fits one chunk: the header carries its length and SHA-256 and the one chunk carries no
-//! signature, so the edge decides on the headers alone and only compares the digest when the body arrives.
-//! `mode=sig` signs every chunk, chained to the one before. [`StreamBody`] returns only chunks that verified, and the proxy
-//! aborts the upstream request on any error, so the service behind never sees an unverified byte.
+//! Every chunk's signature is chained to the one before and starts from the hash of item 1, so it covers item 0 through
+//! the header's protected header. [`StreamBody`] returns only chunks that verified, and the proxy aborts the upstream
+//! request on any error, so the service behind never sees an unverified byte.
 //!
-//! The reference verifier is the edge's `verify_stream`; the vectors agree with it.
-
-use std::collections::HashMap;
+//! The single-message form, which has no item 0, is in [`crate::message`]; [`crate::Incoming`] tells the two apart.
 
 use ciborium::Value;
 
 use crate::cbor::{Next, as_int, bytes, encode, get, next_item, strict, text};
+use crate::config::{Kind, StreamConfig};
 use crate::error::Error;
 use crate::key::{Key, sha256, to_be_signed};
+use crate::media_type::MediaType;
 
-/// The media type's base.
-pub const MEDIA_TYPE: &str = "application/vnd.another.cose-stream+cbor-seq";
-/// The longest `Stream-Header` the edge decodes (base64url characters).
-pub const MAX_HEADER_B64: usize = 2048;
+/// The media type's base, the same for the stream and the single message. The one parameter is `v=1`.
+pub const MEDIA_TYPE: &str = "application/vnd.another.cose+cbor-seq";
+/// The longest `Stream-Header` a verifier decodes (base64url characters): item 0 and item 1.
+pub const MAX_HEADER_B64: usize = 4096;
+/// The protected-header label of the hash algorithm of the chunk chain: `-16`, SHA-256.
+pub const LABEL_CHAIN_HASH: i64 = -70000;
+/// The protected-header label of a stream header that holds the SHA-256 of item 0 (a byte string of 32 bytes).
+pub const LABEL_CONFIG_HASH: i64 = -70001;
 /// The algorithm a stream is signed with, named by the protected header's `alg` and the media type's `alg=` (ADR-0034 B10,
 /// ADR-0072). The key's own type must agree: the message never chooses the algorithm a key verifies with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,17 +62,21 @@ pub const KID_LEN: usize = 8;
 /// How the stream is signed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// One signature over the whole body, which fits one chunk.
+    /// The single-message form: one `COSE_Sign1` with the body attached.
     Single,
-    /// One signature per chunk.
+    /// The stream form: one signature per chunk, chained.
     Sig,
 }
 
-/// The header item as it arrived, before its key is known.
+/// The header item as it arrived, before its key is known: item 0 and item 1.
 #[derive(Debug)]
 pub struct HeaderItem {
-    /// The item's exact bytes.
+    /// Item 1's exact bytes.
     pub raw: Vec<u8>,
+    /// Item 0's exact bytes.
+    pub config_raw: Vec<u8>,
+    /// Item 0, read.
+    pub config: StreamConfig,
     /// The key id.
     pub kid: Vec<u8>,
     /// The algorithm the header names. [`HeaderItem::verify`] checks that the key's type agrees.
@@ -78,63 +86,114 @@ pub struct HeaderItem {
     sig: Vec<u8>,
 }
 
+/// The parts of a `COSE_Sign1` both forms share.
+pub(crate) struct Parts {
+    pub prot: Vec<u8>,
+    pub p: Value,
+    pub payload: Vec<u8>,
+    pub sig: Vec<u8>,
+    pub alg: Alg,
+    pub kid: Vec<u8>,
+}
+
+/// A `COSE_Sign1` whose protected header has exactly the labels `1`, `4`, `-70000` and `extra`.
+pub(crate) fn cose_parts(item: &Value, extra: &[i64]) -> Result<Parts, Error> {
+    let Value::Array(a) = item else {
+        return Err(Error::Malformed);
+    };
+    let [
+        Value::Bytes(prot),
+        Value::Map(un),
+        Value::Bytes(payload),
+        Value::Bytes(sig),
+    ] = &a[..]
+    else {
+        return Err(Error::Malformed);
+    };
+    if !un.is_empty() || sig.len() != 64 {
+        return Err(Error::Malformed);
+    }
+    let p = strict(prot).ok_or(Error::Malformed)?;
+    let Value::Map(entries) = &p else {
+        return Err(Error::Malformed);
+    };
+    let mut labels: Vec<i64> = entries
+        .iter()
+        .map(|(k, _)| as_int(k).unwrap_or(0))
+        .collect();
+    labels.sort_unstable();
+    let mut want = vec![LABEL_CHAIN_HASH, 1, 4];
+    want.extend(extra);
+    want.sort_unstable();
+    if labels != want || get(&p, LABEL_CHAIN_HASH).and_then(as_int) != Some(-16) {
+        return Err(Error::Malformed);
+    }
+    let alg = get(&p, 1)
+        .and_then(as_int)
+        .and_then(Alg::from_cose)
+        .ok_or(Error::Malformed)?;
+    let Some(Value::Bytes(kid)) = get(&p, 4) else {
+        return Err(Error::Malformed);
+    };
+    if kid.len() != KID_LEN {
+        return Err(Error::Malformed);
+    }
+    Ok(Parts {
+        prot: prot.clone(),
+        payload: payload.clone(),
+        sig: sig.clone(),
+        alg,
+        kid: kid.clone(),
+        p,
+    })
+}
+
 impl HeaderItem {
-    /// Structure only.
+    /// Structure only. `declared` is the `Stream-Header`'s decoded bytes: item 0, then item 1, nothing else.
     ///
     /// # Errors
-    /// [`Error::Malformed`].
+    /// [`Error::MissingConfig`] when the first item is the header, [`Error::Malformed`], or
+    /// [`Error::ConfigMismatch`] when item 0 is not the one the protected header hashes.
     pub fn parse(declared: &[u8]) -> Result<Self, Error> {
-        let Some(Value::Array(a)) = strict(declared) else {
+        let Next::Item(first, used0) = next_item(declared) else {
             return Err(Error::Malformed);
         };
-        let [
-            Value::Bytes(prot),
-            Value::Map(un),
-            Value::Bytes(payload),
-            Value::Bytes(sig),
-        ] = &a[..]
-        else {
+        let config = match first {
+            Value::Map(_) => StreamConfig::from_value(&first)?,
+            Value::Array(_) => return Err(Error::MissingConfig),
+            _ => return Err(Error::Malformed),
+        };
+        let Next::Item(second, used1) = next_item(&declared[used0..]) else {
             return Err(Error::Malformed);
         };
-        if !un.is_empty() || sig.len() != 64 {
+        if used0 + used1 != declared.len() {
             return Err(Error::Malformed);
         }
-        let p = strict(prot).ok_or(Error::Malformed)?;
-        let Value::Map(entries) = &p else {
-            return Err(Error::Malformed);
-        };
-        let mut labels: Vec<i64> = entries
-            .iter()
-            .map(|(k, _)| as_int(k).unwrap_or(0))
-            .collect();
-        labels.sort_unstable();
-        if labels != [-70000, 1, 4] || get(&p, -70000).and_then(as_int) != Some(-16) {
-            return Err(Error::Malformed);
-        }
-        let alg = get(&p, 1)
-            .and_then(as_int)
-            .and_then(Alg::from_cose)
-            .ok_or(Error::Malformed)?;
-        let Some(Value::Bytes(kid)) = get(&p, 4) else {
-            return Err(Error::Malformed);
-        };
-        if kid.len() != KID_LEN {
-            return Err(Error::Malformed);
+        let parts = cose_parts(&second, &[LABEL_CONFIG_HASH])?;
+        match get(&parts.p, LABEL_CONFIG_HASH) {
+            Some(Value::Bytes(h)) if h.len() == 32 => {
+                if *h != sha256(&declared[..used0]) {
+                    return Err(Error::ConfigMismatch);
+                }
+            }
+            _ => return Err(Error::Malformed),
         }
         Ok(Self {
-            raw: declared.to_vec(),
-            kid: kid.clone(),
-            alg,
-            prot: prot.clone(),
-            payload: payload.clone(),
-            sig: sig.clone(),
+            raw: declared[used0..].to_vec(),
+            config_raw: declared[..used0].to_vec(),
+            config,
+            kid: parts.kid,
+            alg: parts.alg,
+            prot: parts.prot,
+            payload: parts.payload,
+            sig: parts.sig,
         })
     }
 }
 
-/// What the request around the stream says, which the signed header must agree with.
+/// What the request around the body says, which the signed header must agree with.
 pub struct Expect<'a> {
-    /// The request's `Content-Type` (the media type and its parameters).
+    /// The request's `Content-Type`: [`MEDIA_TYPE`] and `v=1`.
     pub media_type: &'a str,
     /// The request's method.
     pub method: &'a str,
@@ -142,16 +201,16 @@ pub struct Expect<'a> {
     pub path: &'a str,
     /// Now, seconds.
     pub now: i64,
-    /// The latest `exp` the edge accepts, as seconds from now.
+    /// The latest `exp` a verifier accepts, as seconds from now.
     pub max_lifetime: i64,
-    /// The most bytes a stream may carry.
+    /// The most bytes a stream or a message may carry.
     pub max_total: u64,
 }
 
-/// A verified header: the claims the edge uses.
+/// A verified header: the claims a verifier uses.
 #[derive(Clone, Debug)]
 pub struct StreamHeader {
-    /// The mode.
+    /// The mode: always [`Mode::Sig`] for a stream.
     pub mode: Mode,
     /// Expiry, seconds. Also the replay claim's lifetime.
     pub exp: i64,
@@ -161,112 +220,109 @@ pub struct StreamHeader {
     pub content_type: String,
     /// The chunk size.
     pub chunk: u64,
-    /// `events` or `bytes`.
-    pub kind: String,
+    /// What the signed bytes are.
+    pub kind: Kind,
+    /// Item 0, which the header's signature covers.
+    pub config: StreamConfig,
     sid: Vec<u8>,
-    total: Option<u64>,
-    digest: Option<Vec<u8>>,
+    config_len: usize,
+    head: Vec<u8>,
     header_hash: Vec<u8>,
 }
 
-fn params(media: &str) -> Option<HashMap<&str, &str>> {
-    let mut parts = media.split(';');
-    if !parts.next()?.trim().eq_ignore_ascii_case(MEDIA_TYPE) {
-        return None;
-    }
-    Some(
-        parts
-            .filter_map(|s| s.trim().split_once('='))
-            .collect::<HashMap<_, _>>(),
-    )
+/// The checks both forms share: the media type, then the signed claims against the request. Returns the claims map.
+pub(crate) fn check_media_type(expect: &Expect<'_>) -> Result<(), Error> {
+    MediaType::parse(expect.media_type)
+        .map(|_| ())
+        .map_err(|_| Error::UnsupportedMediaType)
 }
 
-fn claim_text(m: &Value, k: i64) -> Option<&str> {
+pub(crate) struct Claims {
+    pub exp: i64,
+    pub nonce: Vec<u8>,
+    pub content_type: String,
+    pub sid: Option<Vec<u8>>,
+}
+
+pub(crate) fn claim_text(m: &Value, k: i64) -> Option<&str> {
     match get(m, k) {
         Some(Value::Text(t)) => Some(t),
         _ => None,
     }
 }
 
+/// The claims of either form against the request. `want_sid`: a stream's header carries a stream id.
+pub(crate) fn check_claims(
+    m: &Value,
+    alg: Alg,
+    expect: &Expect<'_>,
+    want_sid: bool,
+) -> Result<Claims, Error> {
+    // the claim that repeats the algorithm must agree with the protected header
+    if get(m, -3).and_then(as_int).is_some_and(|a| a != alg.cose()) {
+        return Err(Error::Malformed);
+    }
+    if claim_text(m, -8) != Some(expect.method) || claim_text(m, -9) != Some(expect.path) {
+        return Err(Error::Malformed);
+    }
+    let exp = get(m, 4).and_then(as_int).ok_or(Error::Malformed)?;
+    if exp < expect.now || exp > expect.now.saturating_add(expect.max_lifetime) {
+        return Err(Error::Expired);
+    }
+    let Some(Value::Bytes(nonce)) = get(m, 7) else {
+        return Err(Error::Malformed);
+    };
+    let sid = match (want_sid, get(m, -2)) {
+        (true, Some(Value::Bytes(sid))) => Some(sid.clone()),
+        (false, None) => None,
+        _ => return Err(Error::Malformed),
+    };
+    Ok(Claims {
+        exp,
+        nonce: nonce.clone(),
+        content_type: claim_text(m, -6)
+            .unwrap_or("application/octet-stream")
+            .to_owned(),
+        sid,
+    })
+}
+
 impl HeaderItem {
-    /// Check the signature under `key` and the claims against the request.
+    /// Check the media type, the signature under `key` and the claims against the request.
     ///
     /// # Errors
-    /// [`Error::BadSignature`], [`Error::Malformed`], [`Error::Expired`] or [`Error::TooLarge`].
+    /// [`Error::UnsupportedMediaType`], [`Error::BadSignature`], [`Error::Malformed`], [`Error::Expired`] or
+    /// [`Error::TooLarge`].
     pub fn verify(&self, key: &Key, expect: &Expect<'_>) -> Result<StreamHeader, Error> {
+        check_media_type(expect)?;
         // the key's type decides the algorithm; a header that names the other one is malformed, never tried
         if key.alg() != self.alg.cose() {
             return Err(Error::Malformed);
         }
         let tbs = to_be_signed(&self.prot, &[], &self.payload);
         key.verify_raw(&tbs, &self.sig)?;
+        if self.config.mode != Mode::Sig {
+            return Err(Error::Malformed);
+        }
         let m = strict(&self.payload).ok_or(Error::Malformed)?;
-        let p = params(expect.media_type).ok_or(Error::Malformed)?;
-        let (mode, kind) = (
-            claim_text(&m, -12).ok_or(Error::Malformed)?,
-            claim_text(&m, -7).ok_or(Error::Malformed)?,
-        );
-        let chunk = get(&m, -4)
-            .and_then(as_int)
-            .and_then(|c| u64::try_from(c).ok())
-            .filter(|c| *c > 0)
-            .ok_or(Error::Malformed)?;
-        if p.get("mode") != Some(&mode)
-            || p.get("kind") != Some(&kind)
-            || p.get("chunk").and_then(|c| c.parse::<u64>().ok()) != Some(chunk)
-            || p.get("alg").and_then(|a| a.parse::<i64>().ok()) != Some(self.alg.cose())
-            || p.get("v") != Some(&"1")
-        {
-            return Err(Error::Malformed);
-        }
-        // the claim that repeats the algorithm must agree with the protected header
-        if get(&m, -3)
-            .and_then(as_int)
-            .is_some_and(|a| a != self.alg.cose())
-        {
-            return Err(Error::Malformed);
-        }
-        let mode = match mode {
-            "single" => Mode::Single,
-            "sig" => Mode::Sig,
-            _ => return Err(Error::Malformed),
-        };
-        if claim_text(&m, -8) != Some(expect.method) || claim_text(&m, -9) != Some(expect.path) {
-            return Err(Error::Malformed);
-        }
-        let exp = get(&m, 4).and_then(as_int).ok_or(Error::Malformed)?;
-        if exp < expect.now || exp > expect.now.saturating_add(expect.max_lifetime) {
-            return Err(Error::Expired);
-        }
-        let (Some(Value::Bytes(nonce)), Some(Value::Bytes(sid))) = (get(&m, 7), get(&m, -2)) else {
-            return Err(Error::Malformed);
-        };
-        let total = get(&m, -11)
-            .and_then(as_int)
-            .and_then(|t| u64::try_from(t).ok());
-        let digest = match get(&m, -13) {
-            Some(Value::Bytes(d)) if d.len() == 32 => Some(d.clone()),
-            Some(_) => return Err(Error::Malformed),
-            None => None,
-        };
-        if mode == Mode::Single && (digest.is_none() || total.is_none_or(|t| t > chunk)) {
-            return Err(Error::Malformed);
-        }
-        if total.unwrap_or(0) > expect.max_total || chunk > expect.max_total {
+        let claims = check_claims(&m, self.alg, expect, true)?;
+        let chunk = self.config.chunk as u64;
+        if chunk > expect.max_total {
             return Err(Error::TooLarge);
         }
+        let mut head = self.config_raw.clone();
+        head.extend(&self.raw);
         Ok(StreamHeader {
-            mode,
-            exp,
-            nonce: nonce.clone(),
-            content_type: claim_text(&m, -6)
-                .unwrap_or("application/octet-stream")
-                .to_owned(),
+            mode: self.config.mode,
+            exp: claims.exp,
+            nonce: claims.nonce,
+            content_type: claims.content_type,
             chunk,
-            kind: kind.to_owned(),
-            sid: sid.clone(),
-            total,
-            digest,
+            kind: self.config.kind,
+            config: self.config.clone(),
+            sid: claims.sid.unwrap_or_default(),
+            config_len: self.config_raw.len(),
+            head,
             header_hash: sha256(&self.raw),
         })
     }
@@ -276,9 +332,9 @@ impl HeaderItem {
 pub struct StreamBody {
     hdr: StreamHeader,
     key: Key,
-    declared: Vec<u8>,
     buf: Vec<u8>,
-    header_seen: bool,
+    /// Items of the head seen so far: 0, 1 or 2.
+    seen: u8,
     done: bool,
     idx: i64,
     total: u64,
@@ -287,16 +343,15 @@ pub struct StreamBody {
 }
 
 impl StreamBody {
-    /// Start. `declared` is the `Stream-Header`'s decoded bytes: the body's first item must be the same bytes.
+    /// Start. The body's first two items must be the bytes of the `Stream-Header` that `hdr` was verified from.
     #[must_use]
-    pub fn new(hdr: StreamHeader, key: Key, declared: Vec<u8>, max_total: u64) -> Self {
+    pub fn new(hdr: StreamHeader, key: Key, max_total: u64) -> Self {
         let prev = hdr.header_hash.clone();
         Self {
             hdr,
             key,
-            declared,
             buf: Vec::new(),
-            header_seen: false,
+            seen: 0,
             done: false,
             idx: 0,
             total: 0,
@@ -322,7 +377,7 @@ impl StreamBody {
         let limit = usize::try_from(self.hdr.chunk)
             .unwrap_or(usize::MAX)
             .saturating_add(512);
-        let cap = limit.max(self.declared.len() + 16);
+        let cap = limit.max(self.hdr.head.len() + 16);
         loop {
             if self.done {
                 return if self.buf.is_empty() {
@@ -342,16 +397,33 @@ impl StreamBody {
                 Next::Short => return Ok(out),
                 Next::Malformed => return Err(Error::Malformed),
             };
-            if self.header_seen {
-                if let Some(chunk) = self.chunk(&item)? {
-                    out.push(chunk);
+            match self.seen {
+                0 => {
+                    // item 0 is the config; the header in its place means the config is missing
+                    if !matches!(item, Value::Map(_)) {
+                        return Err(if matches!(item, Value::Array(_)) {
+                            Error::MissingConfig
+                        } else {
+                            Error::Malformed
+                        });
+                    }
+                    if self.buf[..used] != self.hdr.head[..self.hdr.config_len] {
+                        return Err(Error::Mismatch);
+                    }
+                    self.seen = 1;
                 }
-            } else {
-                // the header travels twice and the two are the same bytes
-                if self.buf[..used] != self.declared[..] {
-                    return Err(Error::Mismatch);
+                1 => {
+                    // the head travels twice and the two are the same bytes
+                    if self.buf[..used] != self.hdr.head[self.hdr.config_len..] {
+                        return Err(Error::Mismatch);
+                    }
+                    self.seen = 2;
                 }
-                self.header_seen = true;
+                _ => {
+                    if let Some(chunk) = self.chunk(&item)? {
+                        out.push(chunk);
+                    }
+                }
             }
             self.buf.drain(..used);
         }
@@ -386,43 +458,31 @@ impl StreamBody {
             return Err(Error::OutOfOrder);
         }
         let len = data.len() as u64;
-        if len > self.hdr.chunk || (self.hdr.kind == "bytes" && !*fin && len != self.hdr.chunk) {
+        if len > self.hdr.chunk || (self.hdr.kind == Kind::Bytes && !*fin && len != self.hdr.chunk)
+        {
             return Err(Error::Malformed);
         }
         self.total += len;
         if self.total > self.max_total {
             return Err(Error::TooLarge);
         }
-        match self.hdr.mode {
-            Mode::Single => {
-                let digest = self.hdr.digest.as_deref().ok_or(Error::Malformed)?;
-                if !*fin || !csig.is_empty() || Some(self.total) != self.hdr.total {
-                    return Err(Error::Malformed);
-                }
-                if sha256(data) != digest {
-                    return Err(Error::BadSignature);
-                }
-            }
-            Mode::Sig => {
-                let mut pl = self.hdr.sid.clone();
-                pl.extend((self.idx as u64).to_be_bytes());
-                pl.push(u8::from(*fin));
-                pl.extend(&self.prev);
-                pl.extend(sha256(data));
-                if *fin {
-                    pl.extend(self.total.to_be_bytes());
-                }
-                let tbs = encode(&Value::Array(vec![
-                    text("AnotherStreamChunk/1"),
-                    bytes(&self.hdr.header_hash),
-                    bytes(&[]),
-                    bytes(&pl),
-                ]))
-                .ok_or(Error::Malformed)?;
-                self.key.verify_raw(&tbs, csig)?;
-                self.prev = sha256(csig);
-            }
+        let mut pl = self.hdr.sid.clone();
+        pl.extend((self.idx as u64).to_be_bytes());
+        pl.push(u8::from(*fin));
+        pl.extend(&self.prev);
+        pl.extend(sha256(data));
+        if *fin {
+            pl.extend(self.total.to_be_bytes());
         }
+        let tbs = encode(&Value::Array(vec![
+            text("AnotherStreamChunk/1"),
+            bytes(&self.hdr.header_hash),
+            bytes(&[]),
+            bytes(&pl),
+        ]))
+        .ok_or(Error::Malformed)?;
+        self.key.verify_raw(&tbs, csig)?;
+        self.prev = sha256(csig);
         self.idx += 1;
         if *fin {
             self.done = true;

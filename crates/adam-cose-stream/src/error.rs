@@ -36,6 +36,15 @@ pub enum Error {
     /// The stream is over the limit.
     #[error("too_large")]
     TooLarge,
+    /// The `Content-Type` is not this media type or not its version 1. A verifier answers 415.
+    #[error("unsupported_media_type")]
+    UnsupportedMediaType,
+    /// Item 0 is not the configuration the header's protected header hashes.
+    #[error("config_mismatch")]
+    ConfigMismatch,
+    /// A stream has no item 0: its first item is the header.
+    #[error("missing_config")]
+    MissingConfig,
 }
 
 impl Error {
@@ -51,6 +60,9 @@ impl Error {
             Self::OutOfOrder => "out_of_order",
             Self::Oversize => "oversize",
             Self::TooLarge => "too_large",
+            Self::UnsupportedMediaType => "unsupported_media_type",
+            Self::ConfigMismatch => "config_mismatch",
+            Self::MissingConfig => "missing_config",
         }
     }
 

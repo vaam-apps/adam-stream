@@ -7,13 +7,14 @@ use std::task::{Context, Poll, Waker};
 use ciborium::Value;
 
 use crate::cbor::{bytes, encode as cbor, int, text};
-use crate::decode::{Alg, KID_LEN, Mode};
+use crate::config::StreamConfig;
+use crate::decode::{Alg, KID_LEN, LABEL_CHAIN_HASH, LABEL_CONFIG_HASH, Mode};
 use crate::key::{sha256, to_be_signed};
-use crate::media_type::{Keys, Kind, MediaType};
+use crate::media_type::MediaType;
 
-/// What a stream says about itself.
+/// What a stream or a single message says about itself.
 pub struct Params<'a> {
-    /// The key's algorithm: Ed25519 or ESP256 (P-256). It goes into the protected header, the claims and the media type.
+    /// The key's algorithm: Ed25519 or ESP256 (P-256). It goes into the protected header and the claims.
     pub alg: Alg,
     /// The request's method.
     pub method: &'a str,
@@ -23,100 +24,52 @@ pub struct Params<'a> {
     pub content_type: &'a str,
     /// Expiry, seconds.
     pub exp: i64,
-    /// `None`: `mode=single`. `Some(n)`: `mode=sig`, in chunks of `n` bytes.
-    pub chunk: Option<usize>,
-    /// How the signed bytes' map keys are encoded; `None`: named keys. It goes into the media type only.
-    pub keys: Option<Keys>,
+    /// The configuration: chunk size, kind, key encoding and negotiation. The encoder sets its `mode` to the form it
+    /// writes.
+    pub config: StreamConfig,
 }
 
 /// A signed stream, ready to send.
 pub struct Encoded {
-    /// The header item's bytes (`Stream-Header` is their base64url).
+    /// The head: item 0 (the config) and item 1 (the header item). `Stream-Header` is their base64url.
     pub header: Vec<u8>,
     /// The `Content-Type`.
     pub media_type: String,
-    /// The body: the header item, then the chunks.
+    /// The body: the head, then the chunks.
     pub body: Vec<u8>,
 }
 
-/// The chunk size of a stream that names none: 1 MiB.
-const DEFAULT_CHUNK: usize = 1 << 20;
-
-fn media_type(p: &Params<'_>, chunk: usize, mode: Mode) -> MediaType {
-    MediaType {
-        chunk,
-        alg: p.alg,
-        kind: Kind::Bytes,
-        mode,
-        keys: p.keys,
-    }
-}
-
-/// Sign and write the header item. `single` is the whole body of a `mode=single` stream, whose length and digest the
-/// header carries; a `mode=sig` header carries neither, so it can be written before the first byte of data exists.
-async fn header_item<S, Fut, E>(
-    sign: &mut S,
-    kid: [u8; KID_LEN],
-    nonce: [u8; 16],
-    sid: [u8; 16],
-    p: &Params<'_>,
-    mt: &MediaType,
-    single: Option<&[u8]>,
-) -> Result<Vec<u8>, E>
-where
-    S: FnMut(Vec<u8>) -> Fut,
-    Fut: Future<Output = Result<Vec<u8>, E>>,
-{
-    let mode = match mt.mode {
-        Mode::Single => "single",
-        Mode::Sig => "sig",
-    };
-    let prot = cbor(&Value::Map(vec![
-        (int(1), int(p.alg.cose())),
-        (int(4), bytes(&kid)),
-        (int(-70000), int(-16)),
-    ]))
-    .expect("protected header");
-    let mut claims = vec![
+/// The claims both forms sign: `4` expiry, `7` nonce, `-1` version, `-2` stream id (stream only), `-3` algorithm, `-5` hash,
+/// `-6` content type, `-8` method, `-9` path, `-10` role.
+pub(crate) fn claims(p: &Params<'_>, nonce: &[u8; 16], sid: Option<&[u8; 16]>) -> Value {
+    let mut c = vec![
         (int(4), int(p.exp)),
-        (int(7), bytes(&nonce)),
+        (int(7), bytes(nonce)),
         (int(-1), int(1)),
-        (int(-2), bytes(&sid)),
         (int(-3), int(p.alg.cose())),
-        (int(-4), int(i64::try_from(mt.chunk).unwrap_or(i64::MAX))),
         (int(-5), int(-16)),
         (int(-6), text(p.content_type)),
-        (int(-7), text(mt.kind.as_str())),
         (int(-8), text(p.method)),
         (int(-9), text(p.path)),
         (int(-10), text("req")),
-        (int(-12), text(mode)),
     ];
-    if let Some(data) = single {
-        claims.push((int(-11), int(i64::try_from(data.len()).unwrap_or(i64::MAX))));
-        claims.push((int(-13), bytes(&sha256(data))));
+    if let Some(sid) = sid {
+        c.push((int(-2), bytes(sid)));
     }
-    let payload = cbor(&Value::Map(claims)).expect("claims");
-    let sig = sign(to_be_signed(&prot, &[], &payload)).await?;
-    Ok(cbor(&Value::Array(vec![
-        bytes(&prot),
-        Value::Map(Vec::new()),
-        bytes(&payload),
-        bytes(&sig),
-    ]))
-    .expect("header item"))
+    Value::Map(c)
 }
 
-/// A `mode=sig` encoder that is pushed data as it comes and holds at most one chunk of it.
+/// A stream encoder that is pushed data as it comes and holds at most one chunk of it. The stream is always the stream
+/// form, `mode=sig`.
 ///
-/// [`StreamEncoder::start`] writes the header item, [`StreamEncoder::push`] returns the signed chunks that the data
-/// completes, and [`StreamEncoder::finish`] returns the final chunk. The body is the header item, then every chunk in
-/// the order returned. The bytes are those of [`encode_stream_with`] for the same inputs, however the data is split
-/// across pushes. A chunk is held back until more data or the end shows whether it is the last one, so a body that is an
-/// exact multiple of the chunk size ends with a full final chunk, never an empty one.
+/// [`StreamEncoder::start`] writes item 0 (the config) and item 1 (the header), [`StreamEncoder::push`] returns the signed
+/// chunks that the data completes, and [`StreamEncoder::finish`] returns the final chunk. The body is the head, then every
+/// chunk in the order returned. The bytes are those of [`encode_stream_with`] for the same inputs, however the data is
+/// split across pushes. A chunk is held back until more data or the end shows whether it is the last one, so a body that is
+/// an exact multiple of the chunk size ends with a full final chunk, never an empty one.
 ///
-/// The header of `mode=sig` holds no length and no digest, so nothing about the data has to be known up front. This crate
-/// has no runtime: the futures are the caller's to drive.
+/// The header holds no length and no digest, so nothing about the data has to be known up front. This crate has no
+/// runtime: the futures are the caller's to drive.
 pub struct StreamEncoder {
     sid: [u8; 16],
     chunk: usize,
@@ -125,19 +78,17 @@ pub struct StreamEncoder {
     idx: u64,
     sent: u64,
     buf: Vec<u8>,
-    media_type: MediaType,
 }
 
 impl StreamEncoder {
-    /// Sign the header and start. Returns the encoder and the header item's bytes (`Stream-Header` is their
-    /// base64url; the body begins with them). The stream is always `mode=sig`: `p.chunk` is its chunk size, 1 MiB when
-    /// `None`.
+    /// Sign the header and start. Returns the encoder and the head's bytes: item 0, the config, then item 1, the header
+    /// (`Stream-Header` is their base64url; the body begins with them).
     ///
     /// # Errors
     /// The error `sign` returns.
     ///
     /// # Panics
-    /// If the chunk size is `Some(0)`.
+    /// If the chunk size is zero.
     pub async fn start<S, Fut, E>(
         sign: &mut S,
         kid: [u8; KID_LEN],
@@ -149,11 +100,30 @@ impl StreamEncoder {
         S: FnMut(Vec<u8>) -> Fut,
         Fut: Future<Output = Result<Vec<u8>, E>>,
     {
-        let chunk = p.chunk.unwrap_or(DEFAULT_CHUNK);
+        let mut config = p.config.clone();
+        config.mode = Mode::Sig;
+        let chunk = config.chunk;
         assert!(chunk > 0, "a chunk holds at least one byte");
-        let mt = media_type(p, chunk, Mode::Sig);
-        let header = header_item(sign, kid, nonce, sid, p, &mt, None).await?;
-        let header_hash = sha256(&header);
+        let item0 = config.encode();
+        let prot = cbor(&Value::Map(vec![
+            (int(1), int(p.alg.cose())),
+            (int(4), bytes(&kid)),
+            (int(LABEL_CHAIN_HASH), int(-16)),
+            (int(LABEL_CONFIG_HASH), bytes(&sha256(&item0))),
+        ]))
+        .expect("protected header");
+        let payload = cbor(&claims(p, &nonce, Some(&sid))).expect("claims");
+        let sig = sign(to_be_signed(&prot, &[], &payload)).await?;
+        let item1 = cbor(&Value::Array(vec![
+            bytes(&prot),
+            Value::Map(Vec::new()),
+            bytes(&payload),
+            bytes(&sig),
+        ]))
+        .expect("header item");
+        let header_hash = sha256(&item1);
+        let mut head = item0;
+        head.extend(item1);
         let encoder = Self {
             sid,
             chunk,
@@ -162,17 +132,15 @@ impl StreamEncoder {
             idx: 0,
             sent: 0,
             buf: Vec::new(),
-            media_type: mt,
         };
-        Ok((encoder, header))
+        Ok((encoder, head))
     }
 
-    /// The media type to send as `Content-Type`.
+    /// The media type to send as `Content-Type`, the same for both forms.
     #[must_use]
-    pub const fn media_type(&self) -> &MediaType {
-        &self.media_type
+    pub const fn media_type() -> MediaType {
+        MediaType
     }
-
     /// Add data. Returns the complete signed chunk items it finishes, in order: none, one or several. At most one
     /// chunk, the last one so far, stays held.
     ///
@@ -250,14 +218,16 @@ impl StreamEncoder {
 }
 
 /// Encode `data` as a stream, with a signer that may wait (a platform keystore, a biometric prompt). `sign` is given the
-/// bytes to sign and returns the 64-byte signature of the key `kid` names: Ed25519's `R || S` or P-256's fixed `r || s`. It is called once for `mode=single` and once per chunk, in order, for `mode=sig`. This crate has no runtime:
-/// the future is the caller's to drive. For a body that is not all in memory, use [`StreamEncoder`], which writes the same bytes.
+/// bytes to sign and returns the 64-byte signature of the key `kid` names: Ed25519's `R || S` or P-256's fixed `r || s`. It
+/// is called once for the header and once per chunk, in order. This crate has no runtime: the future is the caller's to
+/// drive. For a body that is not all in memory, use [`StreamEncoder`], which writes the same bytes. For a body small
+/// enough to sign whole, see [`encode_message_with`](crate::encode_message_with).
 ///
 /// # Errors
 /// The first error `sign` returns.
 ///
 /// # Panics
-/// If the chunk size is `Some(0)`.
+/// If the chunk size is zero.
 pub async fn encode_stream_with<S, Fut, E>(
     mut sign: S,
     kid: [u8; KID_LEN],
@@ -270,35 +240,15 @@ where
     S: FnMut(Vec<u8>) -> Fut,
     Fut: Future<Output = Result<Vec<u8>, E>>,
 {
-    if p.chunk.is_some() {
-        let (mut enc, header) = StreamEncoder::start(&mut sign, kid, nonce, sid, p).await?;
-        let media_type = enc.media_type().to_string();
-        let mut body = header.clone();
-        for item in enc.push(&mut sign, data).await? {
-            body.extend(item);
-        }
-        body.extend(enc.finish(&mut sign).await?);
-        return Ok(Encoded {
-            header,
-            media_type,
-            body,
-        });
-    }
-    let mt = media_type(p, DEFAULT_CHUNK, Mode::Single);
-    let header = header_item(&mut sign, kid, nonce, sid, p, &mt, Some(data)).await?;
+    let (mut enc, header) = StreamEncoder::start(&mut sign, kid, nonce, sid, p).await?;
     let mut body = header.clone();
-    body.extend(
-        cbor(&Value::Array(vec![
-            int(0),
-            Value::Bool(true),
-            bytes(data),
-            bytes(&[]),
-        ]))
-        .expect("chunk"),
-    );
+    for item in enc.push(&mut sign, data).await? {
+        body.extend(item);
+    }
+    body.extend(enc.finish(&mut sign).await?);
     Ok(Encoded {
         header,
-        media_type: mt.to_string(),
+        media_type: StreamEncoder::media_type().to_string(),
         body,
     })
 }
