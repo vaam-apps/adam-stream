@@ -15,3 +15,8 @@
 ## Changelog
 
 This crate was extracted on 2026-12-03 (the owner's decision) as `adam-cose-stream`, keeping its version 1.0.3 and its wire. It was earlier named `another-cose-stream`.
+
+### Unreleased
+
+* Added `MediaType` (parse and write every parameter), `Keys` (`keys=cmp+cstack`), `Kind`, `MediaTypeError` and `StreamEncoder` (an incremental `mode=sig` encoder). The wire is unchanged: with `keys: None` the output is byte-identical to before.
+* `Params` has a new field, `keys: Option<Keys>`. `Params` is not `#[non_exhaustive]`, so a struct literal outside this crate stops compiling until it adds `keys: None`.

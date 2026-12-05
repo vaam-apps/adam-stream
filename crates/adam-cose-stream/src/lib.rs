@@ -9,10 +9,12 @@ mod decode;
 mod encode;
 mod error;
 mod key;
+mod media_type;
 
 pub use decode::{
     Alg, Expect, HeaderItem, KID_LEN, MAX_HEADER_B64, MEDIA_TYPE, Mode, StreamBody, StreamHeader,
 };
-pub use encode::{Encoded, Params, encode_stream, encode_stream_with};
+pub use encode::{Encoded, Params, StreamEncoder, encode_stream, encode_stream_with};
 pub use error::{Class, Error};
 pub use key::{Key, sha256, to_be_signed};
+pub use media_type::{Keys, Kind, MediaType, MediaTypeError};
