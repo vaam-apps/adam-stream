@@ -1,0 +1,31 @@
+[package]
+name = "adam-leaf"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "A workload's own signing leaf: a key made in memory, a CSR to the deployment's issuer (leaf/v1), renewal at two thirds of the leaf's life, and a CallSigner that signs requests on the compact signed wire"
+
+[dependencies]
+adam-cose-stream = { path = "../adam-cose-stream" }
+base64.workspace = true
+ciborium.workspace = true
+hex.workspace = true
+jiff.workspace = true
+reqwest.workspace = true
+ring.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+zeroize.workspace = true
+
+# The process asks the kernel not to dump its memory, with a safe call (`forbid(unsafe_code)` holds).
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "io-util", "test-util"] }
+
+[lints]
+workspace = true

@@ -23,6 +23,10 @@
     "crates/adam-cose-stream": {
       "release-type": "rust",
       "component": "adam-cose-stream"
+    },
+    "crates/adam-leaf": {
+      "release-type": "rust",
+      "component": "adam-leaf"
     }
   }
 }

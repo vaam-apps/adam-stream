@@ -1,0 +1,50 @@
+// leaf/v1: a workload we build and run asks its deployment's issuer for a short certificate, by CSR
+// (adam-rs ADR 0109, "The leaf/v1 contract"). Any issuer may implement this schema.
+//
+// The credential is the pod's projected service-account token, its audience the issuer's name, at most
+// 10 minutes old, sent as `Authorization: Bearer <token>`. The issuer reviews it and maps the service
+// account to a kind on its own allow-list. This is the one call a workload makes before it holds a leaf,
+// so it is plain CrateStack CBOR on the issuer's in-cluster listener, never on the signed wire and never
+// through the edge.
+//
+// A change here is a wire change: it needs an ADR, and every issuer and client moves its pin.
+
+transport rpc
+
+datasource db {
+  provider = "none"
+}
+
+// Filled by the issuer from a reviewed service-account token.
+// id:   "<namespace>/<serviceaccount>".
+// kind: "agent" or "orchestrator", from the issuer's allow-list, never from the request.
+auth Workload {
+  id   String
+  kind String
+}
+
+type IssueLeafInput {
+  // The PKCS#10 request, DER, base64url without padding. An Ed25519 or a P-256 key; its own signature
+  // proves possession. Its subject, attributes and extensions are ignored: the issuer names the workload.
+  csr      String @length(min: 1, max: 4096)
+  // The issuer's name. It must equal the token's audience.
+  audience String @length(min: 1, max: 253)
+}
+
+// The answer.
+type IssuedLeaf {
+  // DER, base64url without padding: the leaf, then the intermediate.
+  chain     String[]
+  // The first 8 bytes of SHA-256 of the leaf's DER, 16 lowercase hex digits.
+  kid       String
+  notBefore DateTime
+  notAfter  DateTime
+}
+
+// A new leaf for the key in the CSR. The issuer writes its registry row and the sealed record
+// `cert:{kid}` before it answers. Refusals: `not_allowed` (403: the token is refused, its audience is
+// not the issuer, or the service account is not on the list), `cap` (429: the service account holds its
+// cap of live leaves), `bad_csr`, `bad_key` (400), `unavailable` (503: the CA did not answer).
+mutation procedure issueLeaf(args: IssueLeafInput): IssuedLeaf
+  @allow(auth().kind == "agent")
+  @allow(auth().kind == "orchestrator")
