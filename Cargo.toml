@@ -2,7 +2,7 @@
 # (ADR-0080, amended 2026-12-03). A wire change lands here first; each consumer then bumps its pinned revision.
 [workspace]
 resolver = "3"
-members = ["crates/adam-cose-stream", "crates/adam-leaf", "crates/adam-llm-stream"]
+members = ["crates/adam-cose-stream", "crates/adam-leaf", "crates/adam-llm-stream", "crates/adam-request-verify"]
 
 [workspace.package]
 edition = "2024"
@@ -24,14 +24,18 @@ await_holding_refcell_ref = "deny"
 
 # Third-party crates the members share: a member says `x.workspace = true`. A version is changed here and nowhere else.
 [workspace.dependencies]
+async-trait = "0.1"
 base64 = "0.23"
 ciborium = "0.2"
+futures-util = "0.3"
 hex = "0.4"
 jiff = { version = "0.2", default-features = false, features = ["std"] }
 # Plain HTTP to an in-cluster issuer: no TLS stack, so no provider is chosen for the workload's binary.
 reqwest = { version = "0.13", default-features = false }
 ring = "0.17"
 rustix = { version = "1", default-features = false, features = ["std", "process"] }
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 tokio = { version = "1", default-features = false, features = ["time", "sync", "fs", "rt"] }
