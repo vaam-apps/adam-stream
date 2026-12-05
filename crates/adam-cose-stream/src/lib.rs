@@ -5,9 +5,11 @@
 //! A **single message** is one `COSE_Sign1` with the body attached and the config in its protected header. [`Incoming`]
 //! tells them apart by the first item. [`HeaderItem`] and [`StreamHeader`] decide on a stream's head alone; [`StreamBody`]
 //! takes bytes as they arrive and returns only chunks that verified; [`StreamEncoder`], [`encode_stream`] and
-//! [`encode_message`] write what a client sends. The vectors of `vectors/cose-signatures/forms.json` are this crate's
+//! [`encode_message`] write what a client sends. An answer is unsigned: [`encode_answer_head`] writes its item 0, the
+//! [`AnswerConfig`] that states the server's choice, and [`AnswerDecoder`] reads it back and passes the rest through. The vectors of `vectors/cose-signatures/forms.json` are this crate's
 //! tests.
 
+mod answer;
 pub mod cbor;
 mod config;
 mod decode;
@@ -17,6 +19,7 @@ mod key;
 mod media_type;
 mod message;
 
+pub use answer::{AnswerConfig, AnswerDecoder, MAX_ANSWER_CONFIG, Pushed, encode_answer_head};
 pub use config::{
     Dict, Keys, Kind, L_ACCEPT_DICTS, L_ACCEPT_KEYS, L_CHUNK, L_DICT_ID, L_DICT_VERSION, L_KEYS,
     L_KIND, L_MODE, StreamConfig,

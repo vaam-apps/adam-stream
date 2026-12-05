@@ -30,6 +30,8 @@ This crate was extracted on 2026-12-03 (the owner's decision) as `adam-cose-stre
 
 ### Unreleased
 
+**Additive: the answer form** ([ADR-0002](../../docs/adr/0002-the-answer-form-an-unsigned-configuration-item-that-states-the-servers-choice.md)). An unsigned answer is item 0, an `AnswerConfig` (`kind`, `keys`, a dictionary) that states the server's choice, then the service's items unchanged. `chunk` and `mode` mean nothing on an answer: never written, ignored on read. New `AnswerConfig`, `encode_answer_head`, `AnswerDecoder` (incremental, item 0 bounded by `MAX_ANSWER_CONFIG`), `Pushed`, and vectors in `vectors/cose-answer/answers.json`. No existing item changes.
+
 **Breaking, a hard cutover of the wire** ([ADR-0001](../../docs/adr/0001-one-short-media-type-and-a-signed-configuration-item.md)). Nothing of the old wire is accepted.
 
 * The media type is `application/vnd.another.cose+cbor-seq; v=1`, for both body forms. `MEDIA_TYPE` changes. `MediaType` has only `v`. The old type and the parameters `chunk`, `alg`, `kind`, `mode` and `keys` are gone.

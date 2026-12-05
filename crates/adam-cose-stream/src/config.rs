@@ -63,14 +63,14 @@ impl Kind {
         }
     }
 
-    const fn wire(self) -> i64 {
+    pub(crate) const fn wire(self) -> i64 {
         match self {
             Self::Bytes => 1,
             Self::Events => 2,
         }
     }
 
-    const fn from_wire(v: i64) -> Option<Self> {
+    pub(crate) const fn from_wire(v: i64) -> Option<Self> {
         match v {
             1 => Some(Self::Bytes),
             2 => Some(Self::Events),
@@ -113,13 +113,13 @@ impl Keys {
             .then_some(Self::Compact)
     }
 
-    const fn wire(self) -> i64 {
+    pub(crate) const fn wire(self) -> i64 {
         match self {
             Self::Compact => 1,
         }
     }
 
-    const fn from_wire(v: i64) -> Option<Self> {
+    pub(crate) const fn from_wire(v: i64) -> Option<Self> {
         match v {
             1 => Some(Self::Compact),
             _ => None,
@@ -157,11 +157,11 @@ pub struct StreamConfig {
     pub accept_dicts: Vec<Dict>,
 }
 
-fn uint(v: &Value) -> Option<u64> {
+pub(crate) fn uint(v: &Value) -> Option<u64> {
     as_int(v).and_then(|i| u64::try_from(i).ok())
 }
 
-fn dict_id(v: &Value) -> Option<String> {
+pub(crate) fn dict_id(v: &Value) -> Option<String> {
     match v {
         Value::Text(t) if (1..=MAX_DICT_ID).contains(&t.len()) => Some(t.clone()),
         _ => None,
