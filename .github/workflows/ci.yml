@@ -26,6 +26,14 @@ jobs:
   rust:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # adam-request-verify's Redis store runs its conformance suite against a real Redis (feature `redis`).
+    services:
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+    env:
+      ANOTHER_TEST_REDIS_URL: redis://127.0.0.1:6379/
+      ANOTHER_TEST_REQUIRE_REDIS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

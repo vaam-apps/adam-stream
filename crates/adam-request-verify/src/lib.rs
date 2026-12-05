@@ -28,6 +28,8 @@ pub mod keys;
 pub mod ports;
 pub mod record;
 pub mod record_cache;
+#[cfg(feature = "redis")]
+pub mod redis_store;
 pub mod shed;
 pub mod sign;
 pub mod stream;

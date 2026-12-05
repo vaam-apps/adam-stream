@@ -10,6 +10,10 @@ allow = [
     "ISC",
     "MIT",
     "Unicode-3.0",
+    # The redis crate and the rustls graph under it (adam-request-verify's `redis` feature). The owner, 2026-12-05: "Allow both".
+    "BSD-3-Clause",
+    # xxhash-rust, an unconditional dependency of redis. The owner, 2026-12-05: "Allow both".
+    "BSL-1.0",
 ]
 
 # The workspace's own crates are `publish = false` with no `license` yet: the owner chooses one.
