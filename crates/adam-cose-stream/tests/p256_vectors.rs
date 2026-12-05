@@ -85,6 +85,7 @@ fn encode(pair: &EcdsaKeyPair, alg: Alg, seed: u8, chunk: Option<usize>, data: &
             content_type: "application/octet-stream",
             exp: NOW + 600,
             chunk,
+            keys: None,
         },
         data,
     )

@@ -173,6 +173,7 @@ fn the_encoder_round_trips_in_both_modes() {
                 content_type: "application/octet-stream",
                 exp: 2000,
                 chunk,
+                keys: None,
             },
             &data,
         );

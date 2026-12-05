@@ -31,6 +31,7 @@ fn the_waiting_encoder_writes_the_same_bytes_in_both_modes() {
             content_type: "application/json",
             exp: 1_795_000_060,
             chunk,
+            keys: None,
         };
         let now = encode_stream(
             &|m| k.sign(m).as_ref().to_vec(),
@@ -63,6 +64,7 @@ fn a_signer_that_fails_ends_the_encoding_with_its_error() {
         content_type: "application/json",
         exp: 1,
         chunk: None,
+        keys: None,
     };
     let out = ready(encode_stream_with(
         |_m: Vec<u8>| std::future::ready(Err::<Vec<u8>, &str>("locked")),
