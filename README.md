@@ -7,7 +7,7 @@ service that speaks these streams shares one copy.
 | Crate | What it is | Wire |
 |---|---|---|
 | [`adam-llm-stream`](crates/adam-llm-stream/README.md) | The compact answer stream: items, encoder, incremental decoder and the flush rule. It has no dependency. | `application/cbor-seq`, response header `another-stream: llm/1` |
-| [`adam-cose-stream`](crates/adam-cose-stream/README.md) | The COSE-signed request body, as a stream or a single message: deterministic CBOR, a verifier and encoders. It depends on `ciborium`, `ring` and `thiserror`. | `application/vnd.another.cose+cbor-seq; v=1` |
+| [`adam-cose-stream`](crates/adam-cose-stream/README.md) | The COSE-signed request body, as a stream or a single message, and the unsigned answer that states the server's choice: deterministic CBOR, a verifier and encoders. It depends on `ciborium`, `ring` and `thiserror`. | `application/vnd.another.cose+cbor-seq; v=1` |
 
 Both keep their names on the wire (`another-stream`, `vnd.another.cose`). Only the crate names are `adam-`.
 

@@ -38,7 +38,37 @@ A receiver tells the forms apart by the first item: a map is a stream, an array 
 | 7 | `accept_keys` | request: the key encodings the sender accepts back, up to 16 (an unknown entry is dropped) |
 | 8 | `accept_dicts` | request: the dictionaries the sender accepts back, up to 16 `[id, version]` |
 
-On an answer, labels 4 to 6 say what was chosen.
+On an answer, labels 4 to 6 say what was chosen; see the next section.
+
+## The answer
+
+A gateway in front of a service answers with the same media type. The answer is **not signed** (TLS covers it). Its body
+is item 0, an `AnswerConfig` that states what the server chose, then the service's items, byte for byte
+([ADR-0002](../../docs/adr/0002-the-answer-form-an-unsigned-configuration-item-that-states-the-servers-choice.md)).
+
+| Label | Name | On an answer |
+|---|---|---|
+| 2 | `kind` | required: 1 `bytes` (the body is one CBOR item), 2 `events` (a CBOR sequence) |
+| 4 | `keys` | 1 `cmp+cstack`; absent: named keys |
+| 5, 6 | `dict_id`, `dict_version` | the dictionary the keys come from; together, and only with `keys` |
+
+`chunk` (1) and `mode` (3) mean nothing on an answer: an encoder never writes them and a decoder ignores them, as it
+ignores labels 7 and 8 and any unknown label. The inner content type follows `keys` and `kind`
+(`AnswerConfig::inner_content_type`):
+
+| `keys` | `bytes` | `events` |
+|---|---|---|
+| `cmp+cstack` | `application/vnd.cratestack.compact+cbor` | `application/vnd.cratestack.compact+cbor-seq` |
+| absent | `application/cbor` | `application/cbor-seq` |
+
+```rust
+// the gateway: write item 0, then copy the service's bytes unchanged
+let head = encode_answer_head(&AnswerConfig::compact(Kind::Events, None));
+
+// the client: feed bytes as they arrive
+let mut d = AnswerDecoder::new();
+let pushed = d.push(bytes)?; // pushed.choice is Some once, pushed.body is the service's bytes
+```
 
 ## The API
 
@@ -52,6 +82,8 @@ On an answer, labels 4 to 6 say what was chosen.
 | `encode_stream`, `encode_stream_with` | the stream encoder: the caller supplies the signing function, which may wait (a keystore); the crate holds no private key |
 | `StreamEncoder::start`, `push`, `finish` | the incremental stream encoder: item 0 and the header, then the chunks as data comes; it holds at most one chunk and writes the bytes `encode_stream_with` writes for the same data, however the data is split (a chunk is held until more data or `finish` shows whether it is the last) |
 | `encode_message`, `encode_message_with` | the single-message encoder |
+| `AnswerConfig`, `encode_answer_head` | the answer's item 0: what the server chose, and its bytes. The encoder holds no body: a gateway writes the head and streams the service's bytes after it |
+| `AnswerDecoder::push`, `finish` | the incremental answer reader: item 0 split across pushes (at most `MAX_ANSWER_CONFIG` = 1024 bytes buffered), then the rest as slices of the input; `finish` is `truncated` when item 0 never completed |
 | `cbor` | deterministic CBOR (RFC 8949 4.2.1): `strict`, `encode`, `next_item` |
 | `Key`, `sha256`, `to_be_signed` | the public key of a sealed record and the two things every signature covers |
 
@@ -64,7 +96,7 @@ adds are `unsupported_media_type`, `config_mismatch` (item 0 is not the one the 
 `vectors/cose-signatures/forms.json` holds both forms, with and without `keys`, in both algorithms, and the refused cases
 (item 0 changed after signing, the protected-header configuration changed, an unknown `v`, a missing item 0, and more). It
 is written by the test `write_the_vectors`, never by hand. `tests/stream_encoder.rs` splits one body at many boundaries and
-compares the incremental encoder with the wire written out by hand, then verifies the result. `tests/config.rs` covers the
+compares the incremental encoder with the wire written out by hand, then verifies the result. `vectors/cose-answer/answers.json` holds answers, written by `write_the_vectors` in `tests/answer.rs`, which feeds each one split at every byte. `tests/config.rs` covers the
 labels, and `tests/media_type.rs` the media type.
 
 ```sh
