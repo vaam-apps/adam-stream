@@ -37,7 +37,11 @@ A receiver tells the forms apart by the first item: a map is a stream, an array 
 | 5, 6 | `dict_id`, `dict_version` | the compact-key dictionary (text of 1 to 64 bytes, uint); together, and only with `keys` |
 | 7 | `accept_keys` | request: the key encodings the sender accepts back, up to 16 (an unknown entry is dropped) |
 | 8 | `accept_dicts` | request: the dictionaries the sender accepts back, up to 16 `[id, version]` |
+| 9 | `act_as` | request: the account the sender acts for, text of 1 to 64 bytes of `A-Za-z0-9_-`; absent: the sender acts for itself. A bad value is an error |
 
+`act_as` lives in the signed item 0 (both forms), so the signature covers it, and a verifier reads it from the verified
+config ([ADR-0005](../../docs/adr/0005-act-as-in-the-signed-configuration.md)). An old verifier ignores label 9 and acts
+for the signer, so send it only to verifiers that honour it. Build it with `StreamConfig::with_act_as`.
 On an answer, labels 4 to 6 say what was chosen; see the next section.
 
 ## The answer
@@ -53,7 +57,7 @@ is item 0, an `AnswerConfig` that states what the server chose, then the service
 | 5, 6 | `dict_id`, `dict_version` | the dictionary the keys come from; together, and only with `keys` |
 
 `chunk` (1) and `mode` (3) mean nothing on an answer: an encoder never writes them and a decoder ignores them, as it
-ignores labels 7 and 8 and any unknown label. The inner content type follows `keys` and `kind`
+ignores labels 7, 8 and 9 (`act_as` is request-only: an answer never carries it) and any unknown label. The inner content type follows `keys` and `kind`
 (`AnswerConfig::inner_content_type`):
 
 | `keys` | `bytes` | `events` |
@@ -75,7 +79,7 @@ let pushed = d.push(bytes)?; // pushed.choice is Some once, pushed.body is the s
 | Piece | What |
 |---|---|
 | `MediaType::parse`, `Display` | the media type and its `v` |
-| `StreamConfig`, `Keys`, `Kind`, `Dict` | the configuration item and its parts |
+| `StreamConfig`, `Keys`, `Kind`, `Dict` | the configuration item and its parts; `StreamConfig::with_act_as`, `is_account_id`, `L_ACT_AS`, `MAX_ACT_AS` for `act_as` |
 | `Incoming::parse`, `Incoming::verify` | one entry point for both forms: the form from the first item, then the verdict on the head under a key and the request (`Expect`) |
 | `HeaderItem`, `StreamBody::push`, `finish` | the stream: the head (item 0 and item 1, with the hash of item 0 checked), then the incremental decoder, which returns only chunks that verified, in order |
 | `MessageItem`, `Message` | the single message: parse, then verify |
@@ -96,7 +100,7 @@ adds are `unsupported_media_type`, `config_mismatch` (item 0 is not the one the 
 `vectors/cose-signatures/forms.json` holds both forms, with and without `keys`, in both algorithms, and the refused cases
 (item 0 changed after signing, the protected-header configuration changed, an unknown `v`, a missing item 0, and more). It
 is written by the test `write_the_vectors`, never by hand. `tests/stream_encoder.rs` splits one body at many boundaries and
-compares the incremental encoder with the wire written out by hand, then verifies the result. `vectors/cose-answer/answers.json` holds answers, written by `write_the_vectors` in `tests/answer.rs`, which feeds each one split at every byte. `tests/config.rs` covers the
+compares the incremental encoder with the wire written out by hand, then verifies the result. `vectors/cose-answer/answers.json` holds answers, written by `write_the_vectors` in `tests/answer.rs`, which feeds each one split at every byte. `vectors/cose-signatures/act-as.json` holds a single message and a stream whose config carries `act_as`, written by `tests/act_as.rs`, which also covers the label's limits and refusals. `tests/config.rs` covers the
 labels, and `tests/media_type.rs` the media type.
 
 ```sh

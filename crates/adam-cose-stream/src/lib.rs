@@ -21,8 +21,8 @@ mod message;
 
 pub use answer::{AnswerConfig, AnswerDecoder, MAX_ANSWER_CONFIG, Pushed, encode_answer_head};
 pub use config::{
-    Dict, Keys, Kind, L_ACCEPT_DICTS, L_ACCEPT_KEYS, L_CHUNK, L_DICT_ID, L_DICT_VERSION, L_KEYS,
-    L_KIND, L_MODE, StreamConfig,
+    Dict, Keys, Kind, L_ACCEPT_DICTS, L_ACCEPT_KEYS, L_ACT_AS, L_CHUNK, L_DICT_ID, L_DICT_VERSION,
+    L_KEYS, L_KIND, L_MODE, MAX_ACT_AS, StreamConfig, is_account_id,
 };
 pub use decode::{
     Alg, Expect, HeaderItem, KID_LEN, LABEL_CHAIN_HASH, LABEL_CONFIG_HASH, MAX_HEADER_B64,

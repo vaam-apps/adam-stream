@@ -12,8 +12,12 @@
 //! | 6 | `dict_version` | uint: the dictionary's version | with 5 |
 //! | 7 | `accept_keys` | array of at most 16 uints: the key encodings the sender accepts back, most wanted first | no |
 //! | 8 | `accept_dicts` | array of at most 16 `[text id, uint version]`: the dictionaries the sender accepts back | no |
+//! | 9 | `act_as` | text, 1 to 64 bytes of `A-Za-z0-9_-`: the account the sender acts for; absent: the sender acts for itself | no |
 //!
-//! On a request, labels 4 to 6 say what the body uses and labels 7 and 8 say what the sender supports. On an answer, labels
+//! On a request, labels 4 to 6 say what the body uses, labels 7 and 8 say what the sender supports and label 9 names
+//! the account the sender acts for. Item 0 is signed, so the signature covers `act_as` (ADR-0005 of this repository).
+//! `act_as` is request-only, like labels 7 and 8: a server's answer config ([`AnswerConfig`](crate::AnswerConfig))
+//! never carries it, its encoder cannot write it and its decoder ignores label 9. On an answer, labels
 //! 4 to 6 say what was chosen. Unknown labels are ignored. A known label with a bad value is an error, except an unknown
 //! *entry* of `accept_keys`, which is dropped: a newer sender may list encodings an older receiver does not know. Labels 5
 //! and 6 need `keys` (the dictionary is of compact keys), and come together.
@@ -42,7 +46,12 @@ pub const L_ACCEPT_KEYS: i64 = 7;
 pub const L_ACCEPT_DICTS: i64 = 8;
 
 const MAX_LIST: usize = 16;
+/// Label of `act_as`.
+pub const L_ACT_AS: i64 = 9;
+
 const MAX_DICT_ID: usize = 64;
+/// The longest `act_as`, in bytes.
+pub const MAX_ACT_AS: usize = 64;
 
 /// What the signed bytes are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,6 +164,9 @@ pub struct StreamConfig {
     pub accept_keys: Vec<Keys>,
     /// A request: the dictionaries the sender accepts back.
     pub accept_dicts: Vec<Dict>,
+    /// A request: the account the sender acts for, 1 to 64 bytes of `A-Za-z0-9_-`. `None`: the sender acts for itself.
+    /// It is signed with the rest of the config. An answer never carries it.
+    pub act_as: Option<String>,
 }
 
 pub(crate) fn uint(v: &Value) -> Option<u64> {
@@ -164,6 +176,22 @@ pub(crate) fn uint(v: &Value) -> Option<u64> {
 pub(crate) fn dict_id(v: &Value) -> Option<String> {
     match v {
         Value::Text(t) if (1..=MAX_DICT_ID).contains(&t.len()) => Some(t.clone()),
+        _ => None,
+    }
+}
+
+/// Whether `id` is an account id for `act_as`: 1 to 64 bytes, each one of `A-Za-z0-9_-`.
+#[must_use]
+pub fn is_account_id(id: &str) -> bool {
+    (1..=MAX_ACT_AS).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn act_as_of(v: &Value) -> Option<String> {
+    match v {
+        Value::Text(t) if is_account_id(t) => Some(t.clone()),
         _ => None,
     }
 }
@@ -180,7 +208,20 @@ impl StreamConfig {
             dict: None,
             accept_keys: Vec::new(),
             accept_dicts: Vec::new(),
+            act_as: None,
         }
+    }
+
+    /// The same config acting for the account `id`.
+    ///
+    /// # Errors
+    /// [`Error::Malformed`]: `id` is empty, over 64 bytes, or has a byte outside `A-Za-z0-9_-`.
+    pub fn with_act_as(mut self, id: &str) -> Result<Self, Error> {
+        if !is_account_id(id) {
+            return Err(Error::Malformed);
+        }
+        self.act_as = Some(id.to_owned());
+        Ok(self)
     }
 
     /// The map as a CBOR value.
@@ -227,6 +268,9 @@ impl StreamConfig {
                 .collect();
             m.push((int(L_ACCEPT_DICTS), Value::Array(a)));
         }
+        if let Some(a) = &self.act_as {
+            m.push((int(L_ACT_AS), text(a)));
+        }
         Value::Map(m)
     }
 
@@ -251,6 +295,7 @@ impl StreamConfig {
         let (mut chunk, mut kind, mut mode, mut keys) = (None, None, None, None);
         let (mut id, mut version) = (None, None);
         let (mut accept_keys, mut accept_dicts) = (Vec::new(), Vec::new());
+        let mut act_as = None;
         for (label, x) in entries {
             // a label that is not an integer is unknown, like any other the profile does not name
             let Some(label) = as_int(label) else { continue };
@@ -316,6 +361,7 @@ impl StreamConfig {
                         });
                     }
                 }
+                L_ACT_AS => act_as = Some(act_as_of(x).ok_or(Error::Malformed)?),
                 _ => {}
             }
         }
@@ -332,6 +378,7 @@ impl StreamConfig {
             dict,
             accept_keys,
             accept_dicts,
+            act_as,
         })
     }
 
