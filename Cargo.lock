@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "adam-cose-stream"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "base64",
  "ciborium",
@@ -16,7 +16,7 @@ dependencies = [
 
 [[package]]
 name = "adam-leaf"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "adam-cose-stream",
  "base64",
@@ -41,7 +41,7 @@ dependencies = [
 
 [[package]]
 name = "adam-request-verify"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "adam-cose-stream",
  "async-trait",

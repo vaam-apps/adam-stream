@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.0](https://github.com/vaam-apps/adam-stream/compare/adam-cose-stream-v2.1.0...adam-cose-stream-v2.2.0) (2026-12-08)
+
+
+### Features
+
+* **cose-stream:** act_as in the signed configuration ([#14](https://github.com/vaam-apps/adam-stream/issues/14)) ([251a452](https://github.com/vaam-apps/adam-stream/commit/251a45290fe74dc27f8c09a6f9862b56d490b3e8))
+
 ## [2.1.0](https://github.com/vaam-apps/adam-stream/compare/adam-cose-stream-v2.0.0...adam-cose-stream-v2.1.0) (2026-12-05)
 
 
