@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.2.1](https://github.com/vaam-apps/adam-stream/compare/adam-leaf-v0.2.0...adam-leaf-v0.2.1) (2026-12-08)
+
 ## [0.2.0](https://github.com/vaam-apps/adam-stream/compare/adam-leaf-v0.1.0...adam-leaf-v0.2.0) (2026-12-05)
 
 
