@@ -1,0 +1,33 @@
+{
+  "cases": [
+    {
+      "act_as": "org_acme-1",
+      "alg": "ed25519",
+      "body": "hFiIpQEyBEjt7e3t7e3t7ToAARFvLzoAARFxpAEaABAAAAIBAwEJam9yZ19hY21lLTE6AAERcqkEGmr9iRgHUAgICAgICAgICAgICAgICAggASIyJC8leBhhcHBsaWNhdGlvbi9vY3RldC1zdHJlYW0nY1BVVChuL3VwbG9hZC9nb2xkZW4pY3JlcaBYKHsibW9kZWwiOiJ0ZXN0LW1vZGVsIiwiY29udGVudCI6ImhlbGxvIn1YQAOHt69iKUNdy5PKwCN8nckCL4QWCHCoXb4H7YeIC_EFPh61WFZcCI6POHixWlTMvD9Kjv53o-SYC3UwP-F59gk",
+      "data": "eyJtb2RlbCI6InRlc3QtbW9kZWwiLCJjb250ZW50IjoiaGVsbG8ifQ",
+      "form": "message",
+      "id": "ed25519_act_as_message",
+      "media_type": "application/vnd.another.cose+cbor-seq; v=1"
+    },
+    {
+      "act_as": "org_acme-1",
+      "alg": "ed25519",
+      "body": "pAEYIAIBAwIJam9yZ19hY21lLTGEWDqkATIESO3t7e3t7e3tOgABEW8vOgABEXBYINWOoQMUZ1yd-APJeswWEXAbOrFphjwumvrLwQRI5k9LoFhmqgQaav2JGAdQBgYGBgYGBgYGBgYGBgYGBiABIVAHBwcHBwcHBwcHBwcHBwcHIjIkLyV4GGFwcGxpY2F0aW9uL29jdGV0LXN0cmVhbSdjUFVUKG4vdXBsb2FkL2dvbGRlbiljcmVxWECkT4XNSYW9VlK6woF1USeB8CjiazhgtqGTMAcpupK0RJAg-nKmFJLqZsTVcHFapUSU9JtXMXCYnQYhaaQ47kcBhAD0WCABBAcKDRATFhkcHyIlKCsuMTQ3Oj1AQ0ZJTE9SVVhbXlhAtcM6NGwu3TwUKI0_i6uKfLA9p0SiIBSVmHKM1_mo5Wa1V0ZipwqAIE8QZR0Wsb1_VwEcHQ9y8jP0ejudV3A8AoQB9FggYWRnam1wc3Z5fH-ChYiLjpGUl5qdoKOmqayvsrW4u75YQGhvG2sv58CkKbU6TFtVgV-GqLNXRTtPkZFyVP3ZsMTaTaoZucUDyfKJthmndJ8sTGvF7msUcyeQ2oAC5nJXyQaEAvVGwcTHys3QWECHx5ICO9KY5AyVBsDUg07YpBAZ8TiupN1FZqj4Kp97359EVBrFsWC5EUMkwGOGKNJn4amK4zE7evP4aMkBBw8F",
+      "data": "AQQHCg0QExYZHB8iJSgrLjE0Nzo9QENGSUxPUlVYW15hZGdqbXBzdnl8f4KFiIuOkZSXmp2go6aprK-ytbi7vsHEx8rN0A",
+      "form": "stream",
+      "id": "ed25519_act_as_stream",
+      "media_type": "application/vnd.another.cose+cbor-seq; v=1",
+      "stream_header": "pAEYIAIBAwIJam9yZ19hY21lLTGEWDqkATIESO3t7e3t7e3tOgABEW8vOgABEXBYINWOoQMUZ1yd-APJeswWEXAbOrFphjwumvrLwQRI5k9LoFhmqgQaav2JGAdQBgYGBgYGBgYGBgYGBgYGBiABIVAHBwcHBwcHBwcHBwcHBwcHIjIkLyV4GGFwcGxpY2F0aW9uL29jdGV0LXN0cmVhbSdjUFVUKG4vdXBsb2FkL2dvbGRlbiljcmVxWECkT4XNSYW9VlK6woF1USeB8CjiazhgtqGTMAcpupK0RJAg-nKmFJLqZsTVcHFapUSU9JtXMXCYnQYhaaQ47kcB"
+    }
+  ],
+  "description": "Requests whose signed configuration carries act_as (label 9): a single message and a stream, signed with the made-up test-only Ed25519 key of forms.json. Each case names its form and the `act_as` a verifier reads from the verified config. Written by `write_the_vectors` in crates/adam-cose-stream/tests/act_as.rs, never by hand. Run: parse `stream_header` (a stream) or `body` (a message) with Incoming::parse, verify it with `media_type` and the request PUT /upload/golden at `now`, feed a stream's `body`, and compare the config's act_as and the data with `act_as` and `data`.",
+  "keys": {
+    "ed25519": {
+      "kid": "edededededededed",
+      "public": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "seed": "0707070707070707070707070707070707070707070707070707070707070707"
+    }
+  },
+  "now": 1795000000,
+  "test_only": true
+}

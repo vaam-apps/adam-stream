@@ -12,7 +12,8 @@
 //! | 5, 6 | `dict_id`, `dict_version` | the dictionary the keys come from; together, and only with `keys` |
 //!
 //! `chunk` (1) and `mode` (3) have no meaning on an answer: an encoder never writes them, a decoder ignores them, as it
-//! ignores `accept_keys`, `accept_dicts` and every unknown label. An answer is not chunked and has no signing mode.
+//! ignores `accept_keys`, `accept_dicts`, `act_as` (9) and every unknown label. `act_as` is request-only: an answer never
+//! carries it, and one that does is read as if label 9 were absent, whatever its value. An answer is not chunked and has no signing mode.
 
 use ciborium::Value;
 
