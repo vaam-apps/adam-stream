@@ -47,7 +47,7 @@ The media type is `application/vnd.another.cose+cbor-seq; v=1` (`crates/adam-cos
 
 ## Guardrails
 
-- `deny.toml:28-37` bans `ring`, `openssl`, `openssl-sys` and `native-tls`, so a second provider cannot enter the tree.
+- `deny.toml:27-37` bans `ring`, `openssl`, `openssl-sys` and `native-tls`, so a second provider cannot enter the tree.
   CI runs it in the `sast` job (`tools/ci/sast.sh`).
 - No test proves a TLS key exchange group here, because this repository opens no TLS connection. A consumer that does
   proves the group in its own tests (see the
