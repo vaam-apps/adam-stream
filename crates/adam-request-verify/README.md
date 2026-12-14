@@ -14,10 +14,14 @@ Its home is this repository, beside the codec (`adam-cose-stream`): see
 | `keys::KeyPrefixes` | the key names and the two prefixes, see [the prefixes](#the-prefixes) |
 | `record_cache`, `shed` | the short in-process memories: opened records, and refusals the store gave |
 | `sign` | the signing side, for tests, tools and the load generator |
+| `redis_store::RedisStore` | the three stores over Redis, one node or a cluster. Only with the `redis` feature (off by default) |
 | `testkit` | the in-memory fakes and the conformance suite every store adapter passes |
 
-There is no Redis adapter here. Each consumer keeps its own, because this repository's licence list does not cover the
-`redis` crate (ADR-0004). It implements the three stores and passes `testkit::conformance`.
+The Redis adapter is here too: `redis_store::RedisStore`, behind the `redis` feature. The feature is off by default, so
+the pure verifier links no network client. `RedisStore` implements `CredentialStore`, `ReplayStore` and `RateStore` for one
+node or a cluster, with TLS under a private CA, and it passes `testkit::conformance` (`tests/store_conformance.rs`, against
+a real Redis in CI). A consumer takes it from here and keeps no copy. The amendment of 2026-12-05 in ADR-0004 records the
+move.
 
 The order is cheap before dear: size, strict decode, the time window, one store round trip for the record and the deny
 list, the signature, and only then the replay claim, so a forged request never writes to the store. A refusal is a
