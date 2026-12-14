@@ -7,8 +7,8 @@ use adam_request_verify::error::Reason;
 use adam_request_verify::sign::{Signer, seal};
 use adam_request_verify::testkit::{FixedClock, MemoryStore};
 use adam_request_verify::verify::{Identity, Limits, Plan, Policy, ReqView, Verifier};
-use ring::rand::SystemRandom;
-use ring::signature::{Ed25519KeyPair, KeyPair};
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 
 const NOW: i64 = 1_800_000_000;
 const PATH: &str = "/v1/chat";

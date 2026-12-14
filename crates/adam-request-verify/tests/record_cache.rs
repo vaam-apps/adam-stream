@@ -9,8 +9,8 @@ use adam_request_verify::record::KeyRecord;
 use adam_request_verify::sign::{Signer, seal};
 use adam_request_verify::testkit::{FixedClock, MemoryStore};
 use adam_request_verify::verify::{Limits, Plan, Policy, ReqView, Verifier};
-use ring::rand::SystemRandom;
-use ring::signature::{Ed25519KeyPair, KeyPair};
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 
 const AUD: &str = "https://api.edge.test.invalid";
 const NOW: i64 = 1_800_000_000;

@@ -9,7 +9,7 @@ description = "The codec of application/vnd.another.cose+cbor-seq; v=1: a COSE-s
 
 [dependencies]
 ciborium.workspace = true
-ring.workspace = true
+aws-lc-rs.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

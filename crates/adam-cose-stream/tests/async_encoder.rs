@@ -6,7 +6,7 @@ use adam_cose_stream::{
     Alg, Params, StreamConfig, encode_message, encode_message_with, encode_stream,
     encode_stream_with,
 };
-use ring::signature::Ed25519KeyPair;
+use aws_lc_rs::signature::Ed25519KeyPair;
 
 fn key() -> Ed25519KeyPair {
     // a fixed test seed: Ed25519 is deterministic, so the encoders can be compared byte for byte

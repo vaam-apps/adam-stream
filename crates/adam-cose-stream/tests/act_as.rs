@@ -12,10 +12,10 @@ use adam_cose_stream::{
     Alg, AnswerConfig, Error, Expect, Incoming, Key, Keys, Kind, Params, StreamBody, StreamConfig,
     Verified, encode_answer_head, encode_message, encode_stream,
 };
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ciborium::Value;
-use ring::signature::{Ed25519KeyPair, KeyPair};
 use serde_json::{Value as J, json};
 
 const NOW: i64 = 1_795_000_000;

@@ -17,10 +17,10 @@ use adam_request_verify::record::KeyRecord;
 use adam_request_verify::sign::seal;
 use adam_request_verify::testkit::{FixedClock, MemoryStore};
 use adam_request_verify::verify::{Limits, Plan, Policy, ReqView, Verifier};
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ring::rand::SystemRandom;
-use ring::signature::{Ed25519KeyPair, KeyPair};
 use serde_json::Value as J;
 
 const API_AUD: &str = "https://api.test.invalid";

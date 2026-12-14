@@ -12,9 +12,9 @@ use adam_leaf::{
     Backoff, CallSigner, Clock, Leaf, LeafError, LeafFuture, LeafHolder, LeafSource, SigningKey,
     certificate_request, certifies, validity,
 };
+use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
 use common::{TestCa, csr_parts, csr_spki};
 use jiff::{SignedDuration, Timestamp};
-use ring::signature::{ED25519, UnparsedPublicKey};
 
 const DAY: i64 = 24 * 3600;
 
@@ -211,8 +211,8 @@ async fn a_signed_message_verifies_under_the_leafs_key() {
 #[tokio::test]
 async fn the_files_adapter_reads_a_chain_and_its_key() {
     use base64::Engine as _;
-    let rng = ring::rand::SystemRandom::new();
-    let pkcs8 = ring::signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+    let rng = aws_lc_rs::rand::SystemRandom::new();
+    let pkcs8 = aws_lc_rs::signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
     let key = SigningKey::from_pkcs8(pkcs8.as_ref()).unwrap();
     let ca = TestCa::new();
     let now = Timestamp::now();

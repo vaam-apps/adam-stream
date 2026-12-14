@@ -1,7 +1,9 @@
 //! A public key as the profile uses it, and the two byte strings every signature covers.
 
-use ring::digest::{SHA256, digest};
-use ring::signature::{ECDSA_P256_SHA256_FIXED, ED25519, UnparsedPublicKey, VerificationAlgorithm};
+use aws_lc_rs::digest::{SHA256, digest};
+use aws_lc_rs::signature::{
+    ECDSA_P256_SHA256_FIXED, ED25519, UnparsedPublicKey, VerificationAlgorithm,
+};
 
 use crate::cbor::{bytes, encode, text};
 use crate::error::Error;

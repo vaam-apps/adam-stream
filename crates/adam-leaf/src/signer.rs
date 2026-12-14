@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use adam_cose_stream::{Alg, EncodedMessage, KID_LEN, Params, encode_message_with};
-use ring::rand::{SecureRandom as _, SystemRandom};
+use aws_lc_rs::rand::{SecureRandom as _, SystemRandom};
 
 use crate::error::LeafError;
 use crate::holder::Clock;
