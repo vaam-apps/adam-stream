@@ -9,8 +9,8 @@ use adam_request_verify::testkit::{FixedClock, MemoryStore};
 use adam_request_verify::verify::{
     Limits, MAX_MESSAGE_WIRE, Plan, Policy, ReqView, Verifier, is_signed_body,
 };
-use ring::rand::SystemRandom;
-use ring::signature::{Ed25519KeyPair, KeyPair};
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 
 const NOW: i64 = 1_800_000_000;
 const PATH: &str = "/openai/v1/responses";

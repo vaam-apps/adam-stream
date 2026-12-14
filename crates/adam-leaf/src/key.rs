@@ -1,8 +1,8 @@
 //! The private key, made in memory at start and never written anywhere (adam-rs ADR 0109 decision 2).
 
 use adam_cose_stream::Alg;
-use ring::rand::SystemRandom;
-use ring::signature::{
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{
     ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, Ed25519KeyPair, KeyPair as _,
 };
 use zeroize::Zeroizing;
@@ -40,7 +40,7 @@ impl std::fmt::Debug for SigningKey {
 }
 
 impl SigningKey {
-    /// A new Ed25519 key from the system's randomness. The PKCS#8 bytes ring hands back are wiped once parsed.
+    /// A new Ed25519 key from the system's randomness. The PKCS#8 bytes aws-lc-rs hands back are wiped once parsed.
     ///
     /// # Errors
     /// [`LeafError::Key`] when the system has no randomness.
@@ -71,7 +71,7 @@ impl SigningKey {
                 rng,
             });
         }
-        let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, der, &rng)
+        let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, der)
             .map_err(|_| LeafError::Key("expected an Ed25519 or a P-256 PKCS#8 key"))?;
         Ok(Self {
             inner: Inner::P256(pair),

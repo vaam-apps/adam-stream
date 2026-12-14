@@ -108,7 +108,7 @@ mod tempfile_path {
     }
     fn rand() -> u64 {
         let mut b = [0u8; 8];
-        ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut b).unwrap();
+        aws_lc_rs::rand::SecureRandom::fill(&aws_lc_rs::rand::SystemRandom::new(), &mut b).unwrap();
         u64::from_le_bytes(b)
     }
 }

@@ -20,7 +20,7 @@ ciborium.workspace = true
 futures-util.workspace = true
 hex.workspace = true
 # The signing side (`sign`): the tests' and the load generator's keys.
-ring.workspace = true
+aws-lc-rs.workspace = true
 # `AuthMode` is a word of a service's file, so it reads from YAML and has a schema.
 schemars.workspace = true
 serde.workspace = true

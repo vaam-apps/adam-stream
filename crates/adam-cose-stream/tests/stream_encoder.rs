@@ -6,7 +6,7 @@ use adam_cose_stream::{
     Alg, Expect, HeaderItem, Key, Keys, MediaType, Params, StreamBody, StreamConfig, StreamEncoder,
     encode_stream_with,
 };
-use ring::signature::{Ed25519KeyPair, KeyPair};
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 
 const CHUNK: usize = 64;
 const KID: [u8; 8] = [3; 8];

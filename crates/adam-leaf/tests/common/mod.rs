@@ -1,9 +1,9 @@
 //! A test CA that writes certificates by hand (DER), and a DER reader for the tests. Test-only: no key here is real.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair as _};
 use jiff::Timestamp;
-use ring::rand::SystemRandom;
-use ring::signature::{Ed25519KeyPair, KeyPair as _};
 
 pub fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
     let mut out = vec![tag];

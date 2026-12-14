@@ -13,11 +13,13 @@ use adam_cose_stream::{
     Alg, Dict, Error, Expect, Incoming, Key, Keys, Kind, Params, StreamBody, StreamConfig,
     Verified, encode_message, encode_stream,
 };
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{
+    ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, Ed25519KeyPair, KeyPair,
+};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use ciborium::Value;
-use ring::rand::SystemRandom;
-use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, Ed25519KeyPair, KeyPair};
 use serde_json::{Value as J, json};
 
 const NOW: i64 = 1_795_000_000;
@@ -53,7 +55,6 @@ fn p256() -> EcdsaKeyPair {
     EcdsaKeyPair::from_pkcs8(
         &ECDSA_P256_SHA256_FIXED_SIGNING,
         &STANDARD.decode(body).unwrap(),
-        &SystemRandom::new(),
     )
     .expect("a P-256 key")
 }
