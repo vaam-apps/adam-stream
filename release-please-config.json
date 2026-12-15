@@ -28,6 +28,10 @@
       "release-type": "rust",
       "component": "adam-leaf"
     },
+    "crates/adam-pq-sig": {
+      "release-type": "rust",
+      "component": "adam-pq-sig"
+    },
     "crates/adam-request-verify": {
       "release-type": "rust",
       "component": "adam-request-verify"

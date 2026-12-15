@@ -45,6 +45,9 @@ The media type is `application/vnd.another.cose+cbor-seq; v=1` (`crates/adam-cos
 `alg=-19` in `vectors/cose-signatures/forms.json:155`. A change to either id is a wire change (see
 [How we work](how-we-work.md)).
 
+`adam-pq-sig` adds a composite ML-DSA-65-Ed25519 signature that no other crate calls yet. Its values are on
+[their own page](pq-composite-signature.md).
+
 ## Guardrails
 
 - `deny.toml:27-37` bans `ring`, `openssl`, `openssl-sys` and `native-tls`, so a second provider cannot enter the tree.
