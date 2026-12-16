@@ -28,9 +28,8 @@ The `ECPrivateKey` is `30 31 02 01 01 04 20 || d || A0 0A 06 08 2A 86 48 CE 3D 0
 OID of P-256 and there is no `publicKey` field. The crate refuses any other form. The `Ecdsa-Sig-Value` must be minimal
 DER; the crate refuses raw `r || s`, a redundant leading zero and trailing bytes (the vectors show each).
 
-A signature or key of another algorithm never verifies. A caller picks the algorithm from the COSE number or the JOSE
-name with `Algorithm::from_cose_alg` and `Algorithm::from_jose_alg`; any other number or name, `-59` and
-`ML-DSA-65-Ed25519` included, gives `None`.
+A signature or key of another algorithm never verifies. A caller picks the algorithm with `Algorithm::from_cose_alg` or `Algorithm::from_jose_alg`. Any other number or
+name gives `None`, `-59` and `ML-DSA-65-Ed25519` included.
 
 ## Files
 

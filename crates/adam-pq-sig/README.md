@@ -27,7 +27,7 @@ key.public_key().verify(b"message", &sig)?;
 
 ## Which libraries, and why
 
-- **ML-DSA: RustCrypto `ml-dsa` 0.1.3**, pure Rust. The composite needs ML-DSA with a context string, which is the label.
+- **ML-DSA: RustCrypto `ml-dsa` 0.1.3**, pure Rust. The composite needs ML-DSA with a context string. That string is the label.
   aws-lc-rs 1.20.0 offers `sign_with_context` and `verify_with_context` only behind its `unstable` feature, and its
   FIPS module rejects a non-empty context. The rule for this crate is to use aws-lc-rs only if the API is stable,
   so it is not used for ML-DSA.
