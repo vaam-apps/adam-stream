@@ -12,13 +12,14 @@ pub enum Class {
 /// The reasons, with the vectors' names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, thiserror::Error)]
 pub enum Error {
-    /// A key that is not 1984 bytes (public) or 64 bytes (private), or an Ed25519 key the provider rejects.
+    /// A key of the wrong size, an `ECPrivateKey` that is not the draft's exact form, a point that does not start with
+    /// `0x04`, or a key the provider rejects.
     #[error("bad_key")]
     BadKey,
-    /// A signature that is not 3373 bytes.
+    /// A signature whose length is outside the algorithm's range.
     #[error("bad_signature_length")]
     BadSignatureLength,
-    /// At least one of the two signatures does not verify.
+    /// At least one of the two signatures does not verify, or a signature is for another algorithm.
     #[error("bad_signature")]
     BadSignature,
     /// The signer failed.
