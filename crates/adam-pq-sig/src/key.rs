@@ -2,17 +2,48 @@
 
 use aws_lc_rs::rand::SystemRandom;
 use aws_lc_rs::signature::{
-    ECDSA_P256_SHA256_ASN1, ECDSA_P256_SHA256_ASN1_SIGNING, ED25519, EcdsaKeyPair, Ed25519KeyPair,
-    KeyPair, UnparsedPublicKey,
+    ECDSA_P256_SHA256_ASN1, ECDSA_P256_SHA256_ASN1_SIGNING, ECDSA_P384_SHA384_ASN1,
+    ECDSA_P384_SHA384_ASN1_SIGNING, ED25519, EcdsaKeyPair, Ed25519KeyPair, KeyPair,
+    UnparsedPublicKey,
 };
 use ml_dsa::{
-    EncodedVerifyingKey, Keypair, MlDsa44, MlDsa65, MlDsaParams, Seed, Signature as MlSignature,
-    SigningKey as MlSigningKey, VerifyingKey,
+    EncodedVerifyingKey, Keypair, MlDsa44, MlDsa65, MlDsa87, MlDsaParams, Seed,
+    Signature as MlSignature, SigningKey as MlSigningKey, VerifyingKey,
 };
 
-use crate::der::{EC_PRIVATE_KEY_LEN, is_p256_ec_private_key};
+use crate::der::is_ec_private_key;
 use crate::error::Error;
-use crate::{Algorithm, representative};
+use crate::{Algorithm, Trad, representative};
+
+/// The random source of hedged ML-DSA signing: aws-lc-rs's `RAND_bytes` behind the `rand_core` traits `ml-dsa` asks for.
+struct AwsRng;
+
+/// The random source failed.
+#[derive(Debug, thiserror::Error)]
+#[error("the random source failed")]
+struct RngFailed;
+
+impl rand_core::TryRng for AwsRng {
+    type Error = RngFailed;
+
+    fn try_next_u32(&mut self) -> Result<u32, RngFailed> {
+        let mut b = [0u8; 4];
+        self.try_fill_bytes(&mut b)?;
+        Ok(u32::from_le_bytes(b))
+    }
+
+    fn try_next_u64(&mut self) -> Result<u64, RngFailed> {
+        let mut b = [0u8; 8];
+        self.try_fill_bytes(&mut b)?;
+        Ok(u64::from_le_bytes(b))
+    }
+
+    fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), RngFailed> {
+        aws_lc_rs::rand::fill(dst).map_err(|_| RngFailed)
+    }
+}
+
+impl rand_core::TryCryptoRng for AwsRng {}
 
 const SEED_LEN: usize = 32;
 
@@ -31,8 +62,11 @@ pub struct Signature {
 }
 
 enum Parts {
+    Es256Ml44(MlSigningKey<MlDsa44>, EcdsaKeyPair),
     Ed25519(MlSigningKey<MlDsa44>, Ed25519KeyPair),
     Es256(MlSigningKey<MlDsa65>, EcdsaKeyPair),
+    Es384Ml65(MlSigningKey<MlDsa65>, EcdsaKeyPair),
+    Es384(MlSigningKey<MlDsa87>, EcdsaKeyPair),
 }
 
 /// A composite private key. No `Clone`, no accessor for the private half, a `Debug` that prints no key.
@@ -80,7 +114,7 @@ impl PublicKey {
         if b.len() != alg.public_key_len() {
             return Err(Error::BadKey);
         }
-        if alg == Algorithm::MlDsa65Es256 && b[alg.ml_public_len()] != 0x04 {
+        if alg.trad() != Trad::Ed25519 && b[alg.ml_public_len()] != 0x04 {
             return Err(Error::BadKey);
         }
         Ok(Self {
@@ -113,20 +147,25 @@ impl PublicKey {
         let (ml_sig, trad_sig) = sig.bytes.split_at(self.alg.ml_signature_len());
         let m = representative(self.alg, message);
         let label = self.alg.label();
-        let (ml_ok, trad_ok) = match self.alg {
-            Algorithm::MlDsa44Ed25519 => (
-                ml_verify::<MlDsa44>(ml_pk, &m, label, ml_sig),
-                UnparsedPublicKey::new(&ED25519, trad_pk)
-                    .verify(&m, trad_sig)
-                    .is_ok(),
-            ),
-            Algorithm::MlDsa65Es256 => (
-                ml_verify::<MlDsa65>(ml_pk, &m, label, ml_sig),
-                UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, trad_pk)
-                    .verify(&m, trad_sig)
-                    .is_ok(),
-            ),
+        let ml_ok = match self.alg {
+            Algorithm::MlDsa44Es256 | Algorithm::MlDsa44Ed25519 => {
+                ml_verify::<MlDsa44>(ml_pk, &m, label, ml_sig)
+            }
+            Algorithm::MlDsa65Es256 | Algorithm::MlDsa65Es384 => {
+                ml_verify::<MlDsa65>(ml_pk, &m, label, ml_sig)
+            }
+            Algorithm::MlDsa87Es384 => ml_verify::<MlDsa87>(ml_pk, &m, label, ml_sig),
         };
+        let trad_ok = match self.alg.trad() {
+            Trad::Ed25519 => UnparsedPublicKey::new(&ED25519, trad_pk).verify(&m, trad_sig),
+            Trad::P256 => {
+                UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, trad_pk).verify(&m, trad_sig)
+            }
+            Trad::P384 => {
+                UnparsedPublicKey::new(&ECDSA_P384_SHA384_ASN1, trad_pk).verify(&m, trad_sig)
+            }
+        }
+        .is_ok();
         if ml_ok && trad_ok {
             Ok(())
         } else {
@@ -178,6 +217,17 @@ impl SigningKey {
         let (ml_seed, trad) = b.split_at(SEED_LEN);
         let seed = Seed::try_from(ml_seed).map_err(|_| Error::BadKey)?;
         let mut public = Vec::with_capacity(alg.public_key_len());
+        let ec = |trad: &[u8]| -> Result<EcdsaKeyPair, Error> {
+            if !is_ec_private_key(alg.trad(), trad) {
+                return Err(Error::BadKey);
+            }
+            let a = if alg.trad() == Trad::P256 {
+                &ECDSA_P256_SHA256_ASN1_SIGNING
+            } else {
+                &ECDSA_P384_SHA384_ASN1_SIGNING
+            };
+            EcdsaKeyPair::from_private_key_der(a, trad).map_err(|_| Error::BadKey)
+        };
         let parts = match alg {
             Algorithm::MlDsa44Ed25519 => {
                 let ml = MlSigningKey::<MlDsa44>::from_seed(&seed);
@@ -186,17 +236,33 @@ impl SigningKey {
                 public.extend_from_slice(ed.public_key().as_ref());
                 Parts::Ed25519(ml, ed)
             }
+            Algorithm::MlDsa44Es256 => {
+                let ml = MlSigningKey::<MlDsa44>::from_seed(&seed);
+                let ec = ec(trad)?;
+                public.extend_from_slice(&ml.verifying_key().encode());
+                public.extend_from_slice(ec.public_key().as_ref());
+                Parts::Es256Ml44(ml, ec)
+            }
             Algorithm::MlDsa65Es256 => {
-                debug_assert_eq!(trad.len(), EC_PRIVATE_KEY_LEN);
-                if !is_p256_ec_private_key(trad) {
-                    return Err(Error::BadKey);
-                }
                 let ml = MlSigningKey::<MlDsa65>::from_seed(&seed);
-                let ec = EcdsaKeyPair::from_private_key_der(&ECDSA_P256_SHA256_ASN1_SIGNING, trad)
-                    .map_err(|_| Error::BadKey)?;
+                let ec = ec(trad)?;
                 public.extend_from_slice(&ml.verifying_key().encode());
                 public.extend_from_slice(ec.public_key().as_ref());
                 Parts::Es256(ml, ec)
+            }
+            Algorithm::MlDsa65Es384 => {
+                let ml = MlSigningKey::<MlDsa65>::from_seed(&seed);
+                let ec = ec(trad)?;
+                public.extend_from_slice(&ml.verifying_key().encode());
+                public.extend_from_slice(ec.public_key().as_ref());
+                Parts::Es384Ml65(ml, ec)
+            }
+            Algorithm::MlDsa87Es384 => {
+                let ml = MlSigningKey::<MlDsa87>::from_seed(&seed);
+                let ec = ec(trad)?;
+                public.extend_from_slice(&ml.verifying_key().encode());
+                public.extend_from_slice(ec.public_key().as_ref());
+                Parts::Es384(ml, ec)
             }
         };
         Ok(Self {
@@ -217,38 +283,40 @@ impl SigningKey {
         &self.public
     }
 
-    /// Signs `message`. ML-DSA runs in the deterministic mode FIPS 204 allows, and Ed25519 is deterministic, so
-    /// ML-DSA-44-Ed25519 gives the same signature for the same key and message. ECDSA draws a fresh random nonce, so
-    /// two ML-DSA-65-ES256 signatures of one message differ in their second part; both verify.
+    /// Signs `message`. ML-DSA runs in the hedged mode of FIPS 204 (a fresh 32-byte random value from aws-lc-rs goes
+    /// into each signature), and ECDSA draws a fresh random nonce, so two signatures of one message differ.
+    /// Ed25519 is deterministic. Verification does not depend on the mode.
     ///
     /// # Errors
-    /// [`Error::SignFailed`] when a component signer fails.
+    /// [`Error::SignFailed`] when a component signer or the random source fails.
     pub fn sign(&self, message: &[u8]) -> Result<Signature, Error> {
         let alg = self.public.alg;
         let m = representative(alg, message);
         let label = alg.label();
-        let mut bytes = Vec::with_capacity(alg.max_signature_len());
-        match &self.parts {
-            Parts::Ed25519(ml, ed) => {
-                let s = ml
-                    .expanded_key()
-                    .sign_deterministic(&m, label)
-                    .map_err(|_| Error::SignFailed)?;
-                bytes.extend_from_slice(&s.encode());
-                bytes.extend_from_slice(ed.sign(&m).as_ref());
-            }
-            Parts::Es256(ml, ec) => {
-                let s = ml
-                    .expanded_key()
-                    .sign_deterministic(&m, label)
-                    .map_err(|_| Error::SignFailed)?;
-                let e = ec
-                    .sign(&SystemRandom::new(), &m)
-                    .map_err(|_| Error::SignFailed)?;
-                bytes.extend_from_slice(&s.encode());
-                bytes.extend_from_slice(e.as_ref());
-            }
-        }
-        Ok(Signature { alg, bytes })
+        let (ml, trad): (Vec<u8>, Vec<u8>) = match &self.parts {
+            Parts::Ed25519(ml, ed) => (hedged(ml, &m, label)?, ed.sign(&m).as_ref().to_vec()),
+            Parts::Es256Ml44(ml, ec) => (hedged(ml, &m, label)?, ecdsa(ec, &m)?),
+            Parts::Es256(ml, ec) => (hedged(ml, &m, label)?, ecdsa(ec, &m)?),
+            Parts::Es384Ml65(ml, ec) => (hedged(ml, &m, label)?, ecdsa(ec, &m)?),
+            Parts::Es384(ml, ec) => (hedged(ml, &m, label)?, ecdsa(ec, &m)?),
+        };
+        Ok(Signature {
+            alg,
+            bytes: [ml, trad].concat(),
+        })
     }
+}
+
+/// The ML-DSA part, hedged: `ML-DSA.Sign` of FIPS 204 with a random `rnd`.
+fn hedged<P: MlDsaParams>(ml: &MlSigningKey<P>, m: &[u8], label: &[u8]) -> Result<Vec<u8>, Error> {
+    ml.expanded_key()
+        .sign_randomized(m, label, &mut AwsRng)
+        .map(|s| s.encode().to_vec())
+        .map_err(|_| Error::SignFailed)
+}
+
+fn ecdsa(ec: &EcdsaKeyPair, m: &[u8]) -> Result<Vec<u8>, Error> {
+    ec.sign(&SystemRandom::new(), m)
+        .map(|s| s.as_ref().to_vec())
+        .map_err(|_| Error::SignFailed)
 }

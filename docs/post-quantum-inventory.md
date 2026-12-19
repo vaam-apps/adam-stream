@@ -45,7 +45,7 @@ The media type is `application/vnd.another.cose+cbor-seq; v=1` (`crates/adam-cos
 `alg=-19` in `vectors/cose-signatures/forms.json:155`. A change to either id is a wire change (see
 [How we work](how-we-work.md)).
 
-`adam-pq-sig` adds the composite signatures ML-DSA-44-Ed25519 and ML-DSA-65-ES256 that no other crate calls yet.
+`adam-pq-sig` adds the five composite signatures of draft-07 (ML-DSA-44-ES256, ML-DSA-65-ES256, ML-DSA-65-ES384, ML-DSA-87-ES384 and ML-DSA-44-Ed25519) that no other crate calls yet.
 Their values are on [their own page](pq-composite-signature.md).
 
 ## Guardrails
@@ -64,11 +64,11 @@ Their values are on [their own page](pq-composite-signature.md).
 | redis 1.8.4's feature `tokio-rustls-comp` enables `tls-rustls` and `tokio-rustls` but no rustls provider | *Verified* 2026-12-14, the crate's `Cargo.toml` |
 | X25519MLKEM768 is RFC 10024 (codepoint 4588) | *Verified* 2026-12-13, datatracker.ietf.org/doc/draft-ietf-tls-ecdhe-mlkem |
 | ML-DSA in COSE is RFC 9964 (ML-DSA-44 `-48`, ML-DSA-65 `-49`, ML-DSA-87 `-50`) | *Verified* 2026-12-13, datatracker.ietf.org/doc/draft-ietf-cose-dilithium |
-| Composite ML-DSA for COSE has no assigned numbers yet; the JOSE and COSE document is a draft, now at revision 07, which requests `-55` for ML-DSA-65-ES256 and `-58` for ML-DSA-44-Ed25519 | *Verified* 2026-12-16, datatracker.ietf.org/doc/draft-ietf-jose-pq-composite-sigs/ (revision 07, 2026-11-23). Names and numbers can change. Revision 06, read on 2026-12-13, listed other algorithms |
+| Composite ML-DSA for COSE has no assigned numbers yet; the JOSE and COSE document is a draft, now at revision 07, which requests `-54` to `-58` for its five algorithms (`-54` ML-DSA-44-ES256, `-55` ML-DSA-65-ES256, `-56` ML-DSA-65-ES384, `-57` ML-DSA-87-ES384, `-58` ML-DSA-44-Ed25519) | *Verified* 2026-12-16 and again 2026-12-19, draft-07 Table 5 (ietf.org/archive/id/draft-ietf-jose-pq-composite-sigs-07.txt, revision 07, 2026-11-23). Names and numbers can change. Revision 06, read on 2026-12-13, listed other algorithms |
 | aws-lc-rs 1.20.0 has no composite signature API | *Unverified* for this page; the owner's draft ADR says the combiner is written in our code |
 
 ## What is not decided
 
 Three questions are open and belong to the owner. Which composite algorithm does the wire use (`adam-pq-sig` builds
-the two of draft-07)? Which COSE numbers (the draft's, until IANA assigns them)? Is a composite leaf a certificate or
+all five of draft-07)? Which COSE numbers (the draft's, until IANA assigns them)? Is a composite leaf a certificate or
 a bare key? Nothing here changes until the owner accepts the ADR for them.

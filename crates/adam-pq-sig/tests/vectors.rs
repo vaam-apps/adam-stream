@@ -1,12 +1,13 @@
-//! The composite signatures ML-DSA-44-Ed25519 and ML-DSA-65-ES256 against four kinds of vectors.
+//! The five composite signatures against four kinds of vectors.
 //!
 //! - `draft-07-examples.test-only.json`: the COSE examples of `draft-ietf-jose-pq-composite-sigs-07` Appendix A.2,
 //!   copied by hand. The crate must verify the draft's own signatures.
 //! - `rfc10073-known-answers.test-only.json`: the known-answer tests of RFC 10073 Appendix E, copied by hand.
-//! - `ml-dsa-44-ed25519.json` and `ml-dsa-65-es256.json`: written by `write_the_vectors` from the cases below, never
-//!   by hand. `the_vectors_are_current` fails when a file and the cases differ. ECDSA draws a random nonce, so for
-//!   ML-DSA-65-ES256 the comparison covers the keys, the messages, the names and the ML-DSA part of each signature,
-//!   not the ECDSA part; `every_vector` checks every signature in full.
+//! - `ml-dsa-*.json`: written by `write_the_vectors` from the cases below, never by hand. Signing is hedged and ECDSA
+//!   draws a random nonce, so a signature cannot be compared byte by byte. `the_vectors_are_current` compares the keys,
+//!   the messages, the case names and the expected errors, and fails when a file and the cases differ; `every_vector`
+//!   verifies every signature in full. `ml-dsa-44-ed25519.json` and `ml-dsa-65-es256.json` hold the signatures
+//!   written before signing became hedged: `write_the_vectors` leaves them as they are, and they still verify.
 //!
 //! ```sh
 //! cargo test -p adam-pq-sig --test vectors -- --ignored write_the_vectors
@@ -14,19 +15,42 @@
 
 use adam_pq_sig::{Algorithm, Error, PREFIX, PublicKey, Signature, SigningKey};
 use aws_lc_rs::rand::SystemRandom;
-use aws_lc_rs::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, Ed25519KeyPair};
-use ml_dsa::{MlDsa44, MlDsa65, Seed, SigningKey as MlKey};
+use aws_lc_rs::signature::{
+    ECDSA_P256_SHA256_ASN1_SIGNING, ECDSA_P384_SHA384_ASN1_SIGNING, EcdsaKeyPair, Ed25519KeyPair,
+};
+use ml_dsa::{MlDsa44, MlDsa65, MlDsa87, Seed, SigningKey as MlKey};
 use serde_json::{Value as J, json};
 
-const ED: Algorithm = Algorithm::MlDsa44Ed25519;
-const ES: Algorithm = Algorithm::MlDsa65Es256;
+use Algorithm::{
+    MlDsa44Ed25519 as ED, MlDsa44Es256 as ES44, MlDsa65Es256 as ES, MlDsa65Es384 as ES65_384,
+    MlDsa87Es384 as ES87,
+};
 
-/// ML-DSA signature sizes.
+/// ML-DSA signature sizes (RFC 10073 Table 1).
 const fn ml_len(alg: Algorithm) -> usize {
     match alg {
-        ED => 2420,
-        ES => 3309,
+        ED | ES44 => 2420,
+        ES | ES65_384 => 3309,
+        ES87 => 4627,
     }
+}
+
+/// ML-DSA public key sizes (RFC 10073 Table 1).
+const fn ml_public_len(alg: Algorithm) -> usize {
+    match alg {
+        ED | ES44 => 1312,
+        ES | ES65_384 => 1952,
+        ES87 => 2592,
+    }
+}
+
+const fn is_p384(alg: Algorithm) -> bool {
+    matches!(alg, ES65_384 | ES87)
+}
+
+/// The two algorithms whose vector files were written before signing became hedged.
+const fn kept_as_released(alg: Algorithm) -> bool {
+    matches!(alg, ED | ES)
 }
 
 fn dir() -> std::path::PathBuf {
@@ -45,30 +69,42 @@ fn file_name(alg: Algorithm) -> &'static str {
     match alg {
         ED => "ml-dsa-44-ed25519.json",
         ES => "ml-dsa-65-es256.json",
+        ES44 => "ml-dsa-44-es256.json",
+        ES65_384 => "ml-dsa-65-es384.json",
+        ES87 => "ml-dsa-87-es384.json",
     }
 }
 
-/// The `ECPrivateKey` of draft-07 section 4.2.2 for P-256: fixed bytes around `d`.
-fn ec_private_key(d: &[u8]) -> Vec<u8> {
-    let mut v = vec![0x30, 0x31, 0x02, 0x01, 0x01, 0x04, 0x20];
-    v.extend_from_slice(d);
-    v.extend_from_slice(&[
-        0xA0, 0x0A, 0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07,
-    ]);
-    v
+/// The `ECPrivateKey` of draft-07 section 4.2.2 (Table 3) for the curve of `alg`: fixed bytes around `d`.
+fn ec_private_key(alg: Algorithm, d: &[u8]) -> Vec<u8> {
+    let (before, after): (&[u8], &[u8]) = if is_p384(alg) {
+        (
+            &[0x30, 0x3E, 0x02, 0x01, 0x01, 0x04, 0x30],
+            &[0xA0, 0x07, 0x06, 0x05, 0x2B, 0x81, 0x04, 0x00, 0x22],
+        )
+    } else {
+        (
+            &[0x30, 0x31, 0x02, 0x01, 0x01, 0x04, 0x20],
+            &[
+                0xA0, 0x0A, 0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07,
+            ],
+        )
+    };
+    [before, d, after].concat()
 }
 
 /// Made-up private keys: counting bytes. They guard nothing.
 fn private_key(alg: Algorithm, first: u8) -> Vec<u8> {
     let count = |from: u8, n: u8| (0..n).map(|i| from.wrapping_add(i)).collect::<Vec<u8>>();
-    match alg {
-        ED => count(first, 64),
-        ES => [
-            count(first, 32),
-            ec_private_key(&count(first.wrapping_add(32), 32)),
-        ]
-        .concat(),
+    if alg == ED {
+        return count(first, 64);
     }
+    let dlen = if is_p384(alg) { 48 } else { 32 };
+    [
+        count(first, 32),
+        ec_private_key(alg, &count(first.wrapping_add(32), dlen)),
+    ]
+    .concat()
 }
 
 fn key(alg: Algorithm, first: u8) -> SigningKey {
@@ -83,30 +119,57 @@ fn messages() -> Vec<(&'static str, Vec<u8>)> {
     ]
 }
 
-/// A signature of `message` under `label` instead of the algorithm's own, built from the components.
+/// A signature of `message` under `label` instead of the algorithm's own, built from the components. The ML-DSA part is
+/// deterministic here, which also shows that verification does not depend on the signing mode.
 fn sign_with_label(alg: Algorithm, sk: &[u8], label: &[u8], message: &[u8]) -> Vec<u8> {
-    use aws_lc_rs::digest::{SHA512, digest};
+    // The representative of the algorithm, with its own label replaced by `label`.
+    let own = adam_pq_sig::message_representative(alg, message);
+    let ph = &own[PREFIX.len() + alg.label().len() + 1..];
     let mut m = PREFIX.to_vec();
     m.extend_from_slice(label);
     m.push(0);
-    m.extend_from_slice(digest(&SHA512, message).as_ref());
+    m.extend_from_slice(ph);
     let seed = Seed::try_from(&sk[..32]).unwrap();
-    match alg {
-        ED => {
-            let ml = MlKey::<MlDsa44>::from_seed(&seed);
-            let ml_sig = ml.expanded_key().sign_deterministic(&m, label).unwrap();
-            let ed = Ed25519KeyPair::from_seed_unchecked(&sk[32..]).unwrap();
-            [ml_sig.encode().as_slice(), ed.sign(&m).as_ref()].concat()
-        }
-        ES => {
-            let ml = MlKey::<MlDsa65>::from_seed(&seed);
-            let ml_sig = ml.expanded_key().sign_deterministic(&m, label).unwrap();
-            let ec = EcdsaKeyPair::from_private_key_der(&ECDSA_P256_SHA256_ASN1_SIGNING, &sk[32..])
-                .unwrap();
-            let e = ec.sign(&SystemRandom::new(), &m).unwrap();
-            [ml_sig.encode().as_slice(), e.as_ref()].concat()
-        }
-    }
+    let ml_sig = match alg {
+        ED | ES44 => MlKey::<MlDsa44>::from_seed(&seed)
+            .expanded_key()
+            .sign_deterministic(&m, label)
+            .unwrap()
+            .encode()
+            .to_vec(),
+        ES | ES65_384 => MlKey::<MlDsa65>::from_seed(&seed)
+            .expanded_key()
+            .sign_deterministic(&m, label)
+            .unwrap()
+            .encode()
+            .to_vec(),
+        ES87 => MlKey::<MlDsa87>::from_seed(&seed)
+            .expanded_key()
+            .sign_deterministic(&m, label)
+            .unwrap()
+            .encode()
+            .to_vec(),
+    };
+    let trad = if alg == ED {
+        Ed25519KeyPair::from_seed_unchecked(&sk[32..])
+            .unwrap()
+            .sign(&m)
+            .as_ref()
+            .to_vec()
+    } else {
+        let a = if is_p384(alg) {
+            &ECDSA_P384_SHA384_ASN1_SIGNING
+        } else {
+            &ECDSA_P256_SHA256_ASN1_SIGNING
+        };
+        EcdsaKeyPair::from_private_key_der(a, &sk[32..])
+            .unwrap()
+            .sign(&SystemRandom::new(), &m)
+            .unwrap()
+            .as_ref()
+            .to_vec()
+    };
+    [ml_sig, trad].concat()
 }
 
 fn flip(mut b: Vec<u8>, at: usize) -> Vec<u8> {
@@ -118,7 +181,7 @@ fn flip(mut b: Vec<u8>, at: usize) -> Vec<u8> {
 fn short_signature(k: &SigningKey, m: &[u8]) -> Vec<u8> {
     loop {
         let s = k.sign(m).unwrap().as_bytes().to_vec();
-        if s.len() < ES.max_signature_len() {
+        if s.len() < k.algorithm().max_signature_len() || k.algorithm() == ED {
             return s;
         }
     }
@@ -186,6 +249,7 @@ fn cases(alg: Algorithm) -> Vec<J> {
         .find(|a| *a != alg)
         .unwrap()
         .label();
+    let ecdsa = alg != ED;
     let sk = private_key(alg, 0);
     out.push(neg(
         "wrong_label",
@@ -238,7 +302,7 @@ fn cases(alg: Algorithm) -> Vec<J> {
     // Swap the parts: the traditional part first. The total length is the same.
     let swapped = [&good[ml..], &good[..ml]].concat();
     out.push(neg("parts_swapped", &m, swapped, pkb, "bad_signature"));
-    if alg == ES {
+    if ecdsa {
         // r and s as 64 raw bytes (RFC 7518 form) instead of DER.
         let mut raw = good[..ml].to_vec();
         raw.extend_from_slice(&[0x11; 64]);
@@ -262,7 +326,7 @@ fn cases(alg: Algorithm) -> Vec<J> {
             "bad_signature",
         ));
         let mut compressed = pkb.to_vec();
-        compressed[1952] = 0x02; // after the 1952-byte ML-DSA-65 key
+        compressed[ml_public_len(alg)] = 0x02; // after the ML-DSA key
         out.push(neg(
             "public_key_not_uncompressed",
             &m,
@@ -288,8 +352,16 @@ fn file(alg: Algorithm) -> J {
     let k = key(alg, 0);
     let (trad, pre_hash) = match alg {
         ED => ("Ed25519", "SHA-512"),
+        ES44 => (
+            "ECDSA P-256 with SHA-256, signature as a DER Ecdsa-Sig-Value",
+            "SHA-256",
+        ),
         ES => (
             "ECDSA P-256 with SHA-256, signature as a DER Ecdsa-Sig-Value",
+            "SHA-512",
+        ),
+        ES65_384 | ES87 => (
+            "ECDSA P-384 with SHA-384, signature as a DER Ecdsa-Sig-Value",
             "SHA-512",
         ),
     };
@@ -314,18 +386,19 @@ fn file(alg: Algorithm) -> J {
 #[ignore = "writes the vector files"]
 fn write_the_vectors() {
     for alg in Algorithm::ALL {
+        if kept_as_released(alg) {
+            continue;
+        }
         let mut s = serde_json::to_string_pretty(&file(alg)).unwrap();
         s.push('\n');
         std::fs::write(dir().join(file_name(alg)), s).unwrap();
     }
 }
 
-/// ECDSA signs with a random nonce: keep only the ML-DSA part of each signature.
-fn without_ecdsa_parts(mut f: J) -> J {
+/// Signing is hedged and ECDSA draws a random nonce: compare everything but the signatures.
+fn without_signatures(mut f: J) -> J {
     for c in f["cases"].as_array_mut().unwrap() {
-        let s = c["signature"].as_str().unwrap();
-        let keep = s.len().min(ml_len(ES) * 2);
-        c["signature"] = J::from(s[..keep].to_owned());
+        c.as_object_mut().unwrap().remove("signature");
     }
     f
 }
@@ -335,12 +408,6 @@ fn the_vectors_are_current() {
     for alg in Algorithm::ALL {
         let on_disk = read(file_name(alg));
         let now = file(alg);
-        let (on_disk, now) = if alg == ES {
-            (without_ecdsa_parts(on_disk), without_ecdsa_parts(now))
-        } else {
-            (on_disk, now)
-        };
-        // Both sides have the same case names in the same order, and the same everything else that is fixed.
         let names = |f: &J| {
             f["cases"]
                 .as_array()
@@ -349,20 +416,12 @@ fn the_vectors_are_current() {
                 .map(|c| c["name"].as_str().unwrap().to_owned())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(names(&on_disk), names(&now));
-        let strip = |mut f: J| {
-            // The ECDSA flips and the DER cases depend on the random signature; compare their other fields only.
-            for c in f["cases"].as_array_mut().unwrap() {
-                if alg == ES && c["valid"] == J::Bool(false) {
-                    c.as_object_mut().unwrap().remove("signature");
-                }
-            }
-            f
-        };
+        assert_eq!(names(&on_disk), names(&now), "{}", alg.jose_alg());
         assert_eq!(
-            strip(on_disk),
-            strip(now),
-            "run: cargo test -p adam-pq-sig --test vectors -- --ignored write_the_vectors"
+            without_signatures(on_disk),
+            without_signatures(now),
+            "{}: run: cargo test -p adam-pq-sig --test vectors -- --ignored write_the_vectors",
+            alg.jose_alg()
         );
     }
 }
@@ -400,6 +459,11 @@ fn every_vector() {
         }
         assert!(valid >= 3 && invalid >= 10, "{}", alg.jose_alg());
     }
+}
+
+fn sorted(mut v: Vec<Algorithm>) -> Vec<i64> {
+    v.sort_by_key(|a| a.cose_alg());
+    v.iter().map(|a| a.cose_alg()).collect()
 }
 
 fn alg_of(name: &str) -> Algorithm {
@@ -466,7 +530,7 @@ fn the_draft_07_examples_verify() {
         // Our signature of the same message verifies too, and verifies under the draft's public key.
         pk.verify(&m, &k.sign(&m).unwrap()).unwrap();
     }
-    assert_eq!(seen, Algorithm::ALL.to_vec());
+    assert_eq!(sorted(seen), sorted(Algorithm::ALL.to_vec()));
 }
 
 #[test]
@@ -490,114 +554,210 @@ fn the_rfc_10073_known_answers_verify() {
         assert_eq!(pk.verify(m, &sc), Err(Error::BadSignature));
         pk.verify(m, &k.sign(m).unwrap()).unwrap();
     }
-    assert_eq!(seen, Algorithm::ALL.to_vec());
+    assert_eq!(sorted(seen), sorted(Algorithm::ALL.to_vec()));
 }
 
 #[test]
 fn the_wire_values_are_the_drafts() {
-    assert_eq!(ED.cose_alg(), -58);
-    assert_eq!(ES.cose_alg(), -55);
-    assert_eq!(ED.jose_alg(), "ML-DSA-44-Ed25519");
-    assert_eq!(ES.jose_alg(), "ML-DSA-65-ES256");
-    // Draft-07 Table 6, in hex.
-    assert_eq!(
-        hex::encode(ED.label()),
-        "434f4d505349472d4d4c44534134342d45643235353139 2d534841353132".replace(' ', "")
+    // Draft-07 Tables 4, 5 and 6: name, COSE number, label in hex, then the sizes of RFC 10073 Table 1 and the draft's
+    // Table 1 for the traditional part: public key, private key, shortest and longest signature.
+    type Row = (
+        Algorithm,
+        &'static str,
+        i64,
+        &'static str,
+        (usize, usize, usize, usize),
     );
-    assert_eq!(
-        hex::encode(ES.label()),
-        "434f4d505349472d4d4c44534136352d45434453412d503235362d534841353132"
-    );
+    let table: [Row; 5] = [
+        (
+            ES44,
+            "ML-DSA-44-ES256",
+            -54,
+            "434f4d505349472d4d4c44534134342d45434453412d503235362d534841323536",
+            (1312 + 65, 32 + 51, 2420 + 8, 2420 + 72),
+        ),
+        (
+            ES,
+            "ML-DSA-65-ES256",
+            -55,
+            "434f4d505349472d4d4c44534136352d45434453412d503235362d534841353132",
+            (1952 + 65, 32 + 51, 3309 + 8, 3309 + 72),
+        ),
+        (
+            ES65_384,
+            "ML-DSA-65-ES384",
+            -56,
+            "434f4d505349472d4d4c44534136352d45434453412d503338342d534841353132",
+            (1952 + 97, 32 + 64, 3309 + 8, 3309 + 104),
+        ),
+        (
+            ES87,
+            "ML-DSA-87-ES384",
+            -57,
+            "434f4d505349472d4d4c44534138372d45434453412d503338342d534841353132",
+            (2592 + 97, 32 + 64, 4627 + 8, 4627 + 104),
+        ),
+        (
+            ED,
+            "ML-DSA-44-Ed25519",
+            -58,
+            "434f4d505349472d4d4c44534134342d456432353531392d534841353132",
+            (1312 + 32, 32 + 32, 2420 + 64, 2420 + 64),
+        ),
+    ];
+    for (a, name, cose, label, (pk, sk, min, max)) in table {
+        assert_eq!(a.jose_alg(), name);
+        assert_eq!(a.cose_alg(), cose);
+        assert_eq!(hex::encode(a.label()), label);
+        assert_eq!((a.public_key_len(), a.private_key_len()), (pk, sk));
+        assert_eq!((a.min_signature_len(), a.max_signature_len()), (min, max));
+        assert_eq!(Algorithm::from_cose_alg(cose), Some(a));
+        assert_eq!(Algorithm::from_jose_alg(name), Some(a));
+    }
     assert_eq!(
         hex::encode(PREFIX),
         "436f6d706f73697465416c676f726974686d5369676e61747572657332303235"
     );
-    // Draft-06's algorithm and number are gone.
+    // Draft-06's algorithm and number are gone, and the numbers around the five are not ours.
     assert_eq!(Algorithm::from_cose_alg(-59), None);
+    assert_eq!(Algorithm::from_cose_alg(-53), None);
     assert_eq!(Algorithm::from_jose_alg("ML-DSA-65-Ed25519"), None);
-    for a in Algorithm::ALL {
-        assert_eq!(Algorithm::from_cose_alg(a.cose_alg()), Some(a));
-        assert_eq!(Algorithm::from_jose_alg(a.jose_alg()), Some(a));
+}
+
+#[test]
+fn signing_is_hedged_and_verification_is_not_changed() {
+    for alg in Algorithm::ALL {
+        let k = key(alg, 0);
+        let (a, b) = (k.sign(b"x").unwrap(), k.sign(b"x").unwrap());
+        let ml = ml_len(alg);
+        // Two hedged ML-DSA parts of one message differ (the chance of a clash is 2^-256 and more).
+        assert_ne!(a.as_bytes()[..ml], b.as_bytes()[..ml], "{}", alg.jose_alg());
+        k.public_key().verify(b"x", &a).unwrap();
+        k.public_key().verify(b"x", &b).unwrap();
+        // A deterministic ML-DSA part, as before, still verifies under the same check.
+        let sk = private_key(alg, 0);
+        let det = sign_with_label(alg, &sk, alg.label(), b"x");
+        let det = Signature::from_bytes(alg, &det).unwrap();
+        k.public_key().verify(b"x", &det).unwrap();
     }
-    assert_eq!((ED.public_key_len(), ED.private_key_len()), (1344, 64));
-    assert_eq!((ES.public_key_len(), ES.private_key_len()), (2017, 83));
-    assert_eq!(
-        (ED.min_signature_len(), ED.max_signature_len()),
-        (2484, 2484)
-    );
-    assert_eq!(
-        (ES.min_signature_len(), ES.max_signature_len()),
-        (3317, 3381)
-    );
+}
+
+#[test]
+fn the_released_vectors_still_verify() {
+    // The two files written when signing was deterministic hold signatures that must keep verifying.
+    for alg in [ED, ES] {
+        let f = read(file_name(alg));
+        let pk = PublicKey::from_bytes(alg, &unhex(&f["public_key"])).unwrap();
+        for c in f["cases"].as_array().unwrap() {
+            if c["valid"] == J::Bool(true) {
+                let s = Signature::from_bytes(alg, &unhex(&c["signature"])).unwrap();
+                pk.verify(&unhex(&c["message"]), &s).unwrap();
+            }
+        }
+    }
 }
 
 #[test]
 fn signing_and_keys() {
     let k = key(ED, 0);
-    assert_eq!(k.sign(b"x").unwrap(), k.sign(b"x").unwrap());
-    let e = key(ES, 0);
-    let (a, b) = (e.sign(b"x").unwrap(), e.sign(b"x").unwrap());
-    e.public_key().verify(b"x", &a).unwrap();
-    e.public_key().verify(b"x", &b).unwrap();
+    let a = key(ES, 0).sign(b"x").unwrap();
     assert_eq!(
         k.public_key().verify(b"x", &a),
         Err(Error::BadSignature),
         "a signature of another algorithm"
     );
+    // The same ML-DSA size and traditional size, another algorithm: still no.
+    let (p, q) = (key(ES65_384, 0), key(ES87, 0));
     assert_eq!(
-        SigningKey::from_bytes(ED, &[0; 63]).unwrap_err(),
-        Error::BadKey
+        q.public_key().verify(b"x", &p.sign(b"x").unwrap()),
+        Err(Error::BadSignature)
     );
-    assert_eq!(
-        SigningKey::from_bytes(ES, &[0; 82]).unwrap_err(),
-        Error::BadKey
-    );
-    assert_eq!(
-        PublicKey::from_bytes(ED, &[0; 1343]).unwrap_err(),
-        Error::BadKey
-    );
-    assert_eq!(
-        Signature::from_bytes(ED, &[0; 2483]).unwrap_err(),
-        Error::BadSignatureLength
-    );
-    assert_eq!(
-        Signature::from_bytes(ES, &[0; 3382]).unwrap_err(),
-        Error::BadSignatureLength
-    );
-    assert_eq!(format!("{k:?}"), "SigningKey(ML-DSA-44-Ed25519)");
-    assert_eq!(format!("{e:?}"), "SigningKey(ML-DSA-65-ES256)");
+    for alg in Algorithm::ALL {
+        assert_eq!(
+            SigningKey::from_bytes(alg, &vec![0; alg.private_key_len() - 1]).unwrap_err(),
+            Error::BadKey
+        );
+        assert_eq!(
+            PublicKey::from_bytes(alg, &vec![0; alg.public_key_len() - 1]).unwrap_err(),
+            Error::BadKey
+        );
+        assert_eq!(
+            Signature::from_bytes(alg, &vec![0; alg.min_signature_len() - 1]).unwrap_err(),
+            Error::BadSignatureLength
+        );
+        assert_eq!(
+            Signature::from_bytes(alg, &vec![0; alg.max_signature_len() + 1]).unwrap_err(),
+            Error::BadSignatureLength
+        );
+        assert_eq!(
+            format!("{:?}", key(alg, 0)),
+            format!("SigningKey({})", alg.jose_alg())
+        );
+    }
+}
+
+#[test]
+fn swapped_components_never_verify() {
+    // The ML-DSA part of one key's signature with the traditional part of another key's signature.
+    for alg in Algorithm::ALL {
+        let (k1, k2) = (key(alg, 0), key(alg, 0x40));
+        let m = b"message";
+        let (s1, s2) = (k1.sign(m).unwrap(), k2.sign(m).unwrap());
+        let ml = ml_len(alg);
+        let joined = [&s1.as_bytes()[..ml], &s2.as_bytes()[ml..]].concat();
+        let joined = Signature::from_bytes(alg, &joined).unwrap();
+        assert_eq!(k1.public_key().verify(m, &joined), Err(Error::BadSignature));
+        assert_eq!(k2.public_key().verify(m, &joined), Err(Error::BadSignature));
+        let joined = [&s2.as_bytes()[..ml], &s1.as_bytes()[ml..]].concat();
+        let joined = Signature::from_bytes(alg, &joined).unwrap();
+        assert_eq!(k1.public_key().verify(m, &joined), Err(Error::BadSignature));
+    }
 }
 
 #[test]
 fn an_ec_private_key_must_have_the_drafts_exact_form() {
-    let sk = private_key(ES, 0);
-    // Another curve OID, a changed version, and an ECPrivateKey with a publicKey field (draft-07 section 4.2.2).
-    for at in [7 + 32 + 32 + 2, 32 + 4] {
-        let mut bad = sk.clone();
-        bad[at] ^= 0x01;
-        assert_eq!(SigningKey::from_bytes(ES, &bad).unwrap_err(), Error::BadKey);
+    for alg in [ES44, ES, ES65_384, ES87] {
+        let sk = private_key(alg, 0);
+        let n = sk.len() - 32;
+        // Another curve OID, a changed version, and an ECPrivateKey with a publicKey field (draft-07 section 4.2.2).
+        for at in [sk.len() - 3, 32 + 4] {
+            let mut bad = sk.clone();
+            bad[at] ^= 0x01;
+            assert_eq!(
+                SigningKey::from_bytes(alg, &bad).unwrap_err(),
+                Error::BadKey
+            );
+        }
+        let d_len = if is_p384(alg) { 48 } else { 32 };
+        let mut with_public = ec_private_key(alg, &vec![7; d_len]);
+        with_public.extend_from_slice(&[0xA1, 0x44, 0x03, 0x42, 0x00, 0x04]);
+        with_public.extend_from_slice(&[9; 64]);
+        assert!(with_public.len() > n);
+        let bad = [sk[..32].to_vec(), with_public].concat();
+        assert_eq!(
+            SigningKey::from_bytes(alg, &bad).unwrap_err(),
+            Error::BadKey
+        );
+        // The other curve's form is not accepted.
+        let other = if is_p384(alg) { ES } else { ES65_384 };
+        let wrong = [sk[..32].to_vec(), private_key(other, 0)[32..].to_vec()].concat();
+        assert_eq!(
+            SigningKey::from_bytes(alg, &wrong).unwrap_err(),
+            Error::BadKey
+        );
+        // d = 0 is not a key.
+        let zero = [sk[..32].to_vec(), ec_private_key(alg, &vec![0; d_len])].concat();
+        assert_eq!(
+            SigningKey::from_bytes(alg, &zero).unwrap_err(),
+            Error::BadKey
+        );
     }
-    let mut with_public = vec![0x30, 0x81, 0x87, 0x02, 0x01, 0x01, 0x04, 0x20];
-    with_public.extend_from_slice(&[7; 32]);
-    with_public.extend_from_slice(&[
-        0xA0, 0x0A, 0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07,
-    ]);
-    with_public.extend_from_slice(&[0xA1, 0x44, 0x03, 0x42, 0x00, 0x04]);
-    with_public.extend_from_slice(&[9; 64]);
-    let bad = [sk[..32].to_vec(), with_public].concat();
-    assert_eq!(SigningKey::from_bytes(ES, &bad).unwrap_err(), Error::BadKey);
-    // d = 0 is not a key.
-    let zero = [sk[..32].to_vec(), ec_private_key(&[0; 32])].concat();
-    assert_eq!(
-        SigningKey::from_bytes(ES, &zero).unwrap_err(),
-        Error::BadKey
-    );
 }
 
 #[test]
 fn the_message_representative_is_the_rfcs() {
     // RFC 10073 Appendix D builds M' for message 00..09 with a label; the construction is the same for ours.
-    // PH(M) of that message is SHA-512 and begins 0f89ee1f.
+    // PH(M) of that message begins 0f89ee1f with SHA-512 and 1f825aa2 with SHA-256 (checked by the test below).
     let m: Vec<u8> = (0..10).collect();
     for alg in Algorithm::ALL {
         let r = adam_pq_sig::message_representative(alg, &m);
@@ -605,7 +765,13 @@ fn the_message_representative_is_the_rfcs() {
         assert_eq!(&r[..32], PREFIX);
         assert_eq!(&r[32..32 + l], alg.label());
         assert_eq!(r[32 + l], 0);
-        assert_eq!(hex::encode(&r[33 + l..37 + l]), "0f89ee1f");
-        assert_eq!(r.len(), 32 + l + 1 + 64);
+        // PH(M) is SHA-256 for ML-DSA-44-ES256 and SHA-512 for the rest (draft-07 Table 5).
+        if alg == ES44 {
+            assert_eq!(hex::encode(&r[33 + l..37 + l]), "1f825aa2");
+            assert_eq!(r.len(), 32 + l + 1 + 32);
+        } else {
+            assert_eq!(hex::encode(&r[33 + l..37 + l]), "0f89ee1f");
+            assert_eq!(r.len(), 32 + l + 1 + 64);
+        }
     }
 }
