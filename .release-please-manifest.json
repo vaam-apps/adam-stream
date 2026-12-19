@@ -2,6 +2,6 @@
   "crates/adam-cose-stream": "3.0.0",
   "crates/adam-llm-stream": "0.4.0",
   "crates/adam-leaf": "1.0.0",
-  "crates/adam-pq-sig": "0.0.0",
-  "crates/adam-request-verify": "1.0.0"
+  "crates/adam-pq-sig": "0.1.0",
+  "crates/adam-request-verify": "1.0.1"
 }

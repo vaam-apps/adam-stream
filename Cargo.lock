@@ -41,7 +41,7 @@ dependencies = [
 
 [[package]]
 name = "adam-pq-sig"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "hex",
@@ -53,7 +53,7 @@ dependencies = [
 
 [[package]]
 name = "adam-request-verify"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "adam-cose-stream",
  "async-trait",
