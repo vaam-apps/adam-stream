@@ -1,16 +1,15 @@
 # adam-pq-sig
 
-The composite signatures ML-DSA-44-Ed25519 and ML-DSA-65-ES256 of `draft-ietf-jose-pq-composite-sigs-07`: sign and
-verify byte strings. It is a building block. Nothing else in this repository calls it yet: wiring it into `adam-cose-stream` and `adam-request-verify` is a later pull request.
+The five composite signatures of `draft-ietf-jose-pq-composite-sigs-07`: sign and verify byte strings. It is a building block. Nothing else in this repository calls it yet: wiring it into `adam-cose-stream` and `adam-request-verify` is a later pull request.
 The wire values, the encodings and the checks against the standards are in
 [the reference page](../../docs/pq-composite-signature.md).
 
 | Item | What it is |
 |---|---|
-| `Algorithm` | `MlDsa44Ed25519` (COSE `-58`) and `MlDsa65Es256` (COSE `-55`), both **provisional**. Gives the JOSE name, the label and the sizes; `from_cose_alg` and `from_jose_alg` pick one, and refuse every other number or name. |
-| `SigningKey` | Made from the private key bytes: the ML-DSA seed, then the Ed25519 seed or the 51-byte `ECPrivateKey`. No `Clone`, no accessor for the private half, a `Debug` that prints no key. ML-DSA-44-Ed25519 signs deterministically; ECDSA in ML-DSA-65-ES256 uses a random nonce. |
-| `PublicKey` | 1344 bytes (ML-DSA-44 key, Ed25519 key) or 2017 bytes (ML-DSA-65 key, uncompressed P-256 point). `verify` needs both parts to pass. |
-| `Signature` | 2484 bytes (ML-DSA-44, Ed25519), or 3317 to 3381 bytes (ML-DSA-65, DER `Ecdsa-Sig-Value`). |
+| `Algorithm` | `MlDsa44Es256` (`-54`), `MlDsa65Es256` (`-55`), `MlDsa65Es384` (`-56`), `MlDsa87Es384` (`-57`) and `MlDsa44Ed25519` (`-58`), all **provisional**. Gives the JOSE name, the label and the sizes; `from_cose_alg` and `from_jose_alg` pick one, and refuse every other number or name. |
+| `SigningKey` | Made from the private key bytes: the ML-DSA seed, then the Ed25519 seed or the 51-byte (P-256) or 64-byte (P-384) `ECPrivateKey`. No `Clone`, no accessor for the private half, a `Debug` that prints no key. Signing is hedged: ML-DSA gets a random value and ECDSA a random nonce; only Ed25519 is deterministic. |
+| `PublicKey` | The ML-DSA key, then the Ed25519 key or the uncompressed point: 1344 to 2689 bytes. `verify` needs both parts to pass. |
+| `Signature` | The ML-DSA signature, then the Ed25519 signature or a DER `Ecdsa-Sig-Value`: 2428 to 4731 bytes. |
 | `Error`, `Class` | `bad_key`, `bad_signature_length`, `bad_signature` and `sign_failed`. `Error::class` says `Refused` (the input is wrong) or `Internal`. An error never holds the bytes it refused. |
 | `PREFIX` | The prefix of RFC 10073, `CompositeAlgorithmSignatures2025`. |
 
@@ -35,9 +34,10 @@ key.public_key().verify(b"message", &sig)?;
   and is not in the dependency tree.
 - **Audit state:** the `ml-dsa` README says it "has never been independently audited". It passes the RFC 10073
   known-answer tests and the examples of draft-07 in this crate's tests. Treat that as a risk the owner accepts or not.
-- ML-DSA signs in the deterministic mode FIPS 204 allows, so the ML-DSA part of the vectors is reproducible. A hedged
-  ML-DSA signer needs a random source and is a later choice. The ECDSA part of ML-DSA-65-ES256 is not reproducible:
-  aws-lc-rs draws a random nonce.
+- **Hedged signing.** `ml-dsa` offers `sign_randomized` (under its `rand_core` feature, no OS random source) and
+  `sign_deterministic`. `sign` uses the first, fed by a small `rand_core` adapter over aws-lc-rs's random source
+  (`RAND_bytes`), so the workspace has one source of randomness. Verification is the same for both modes. Signatures
+  are therefore not reproducible: the vectors verify, they are not byte-compared.
 
 ## Tests
 
