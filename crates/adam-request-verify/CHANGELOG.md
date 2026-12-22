@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1](https://github.com/vaam-apps/adam-stream/compare/adam-request-verify-v1.0.0...adam-request-verify-v1.0.1) (2026-12-19)
+
+
+### Documentation
+
+* **adam-request-verify:** say the Redis adapter lives in this crate ([#22](https://github.com/vaam-apps/adam-stream/issues/22)) ([f430b85](https://github.com/vaam-apps/adam-stream/commit/f430b85be1dfeda89e13d7d7c7f2ec9e5806f73f))
+
 ## [1.0.0](https://github.com/vaam-apps/adam-stream/compare/adam-request-verify-v0.2.1...adam-request-verify-v1.0.0) (2026-12-14)
 
 
